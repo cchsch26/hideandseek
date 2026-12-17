@@ -27,6 +27,14 @@
         gain.gain.setValueAtTime(0.09, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
         osc.start(now); osc.stop(now + 0.3);
+      } else if (type === 'toggle') {
+        osc.type = 'sine'; osc.frequency.setValueAtTime(580, now); osc.frequency.exponentialRampToValueAtTime(760, now + 0.06);
+        gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.start(now); osc.stop(now + 0.1);
+      } else if (type === 'rejoin') {
+        osc.type = 'triangle'; osc.frequency.setValueAtTime(523, now); osc.frequency.setValueAtTime(659, now + 0.07); osc.frequency.setValueAtTime(784, now + 0.14);
+        gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.start(now); osc.stop(now + 0.3);
       } else if (type === 'chat') {
         osc.frequency.setValueAtTime(660, now);
         gain.gain.setValueAtTime(0.04, now);
@@ -321,7 +329,7 @@
 
   function formatTelemetryHtml(p) {
     const st = getOnlineStatus(p);
-    const onLabel = st === 'online' ? '● 在線' : st === 'idle' ? '◐ 閒置' : '○ 離線';
+    const onLabel = st === 'online' ? '<span class="online-pulse"></span> 在線' : st === 'idle' ? '◐ 閒置' : '○ 離線';
     const onCls = st === 'online' ? 'tag-in' : st === 'idle' ? 'tag-idle' : 'tag-warn';
 
     let batHtml = '<span class="tele-chip">🔋 不支援</span>';
@@ -435,7 +443,79 @@
       .replace(/'/g, '&#39;');
   }
 
+  
+  const THEME_KEY = 'stanley_theme_mode';
+  function getThemeMode() {
+    try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; }
+  }
+  function resolveTheme(mode) {
+    if (mode === 'light' || mode === 'dark') return mode;
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+  function applyTheme(mode) {
+    const m = (mode === 'light' || mode === 'dark' || mode === 'system') ? mode : 'system';
+    try { localStorage.setItem(THEME_KEY, m); } catch (e) {}
+    document.documentElement.setAttribute('data-theme', resolveTheme(m));
+    document.querySelectorAll('.theme-btn[data-theme-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.themeMode === m);
+    });
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', resolveTheme(m) === 'dark' ? '#0b1120' : '#0f172a');
+  }
+  function mountUtilityControls() {
+    applyTheme(getThemeMode());
+    const topInner = document.querySelector('.topbar-inner');
+    if (!topInner || document.getElementById('theme-util-bar')) return;
+    const brand = topInner.querySelector('.brand');
+    const row = document.createElement('div');
+    row.className = 'topbar-row';
+    if (brand) {
+      topInner.insertBefore(row, topInner.firstChild);
+      row.appendChild(brand);
+    } else {
+      topInner.insertBefore(row, topInner.firstChild);
+    }
+    const util = document.createElement('div');
+    util.className = 'utility-controls';
+    util.id = 'theme-util-bar';
+    const curMode = getThemeMode();
+    const soundOn = getState().soundOn !== false;
+    util.innerHTML = `
+      <div class="glass-pill-group" role="group" aria-label="主題切換">
+        <button type="button" class="theme-btn ${curMode === 'light' ? 'active' : ''}" data-theme-mode="light" title="亮色模式">☀️</button>
+        <button type="button" class="theme-btn ${curMode === 'dark' ? 'active' : ''}" data-theme-mode="dark" title="暗色模式">🌙</button>
+        <button type="button" class="theme-btn ${curMode === 'system' ? 'active' : ''}" data-theme-mode="system" title="跟隨系統">💻</button>
+      </div>
+      <button type="button" class="sound-btn" id="btn-sound-toggle" title="音效開關">${soundOn ? '🔊' : '🔇'}</button>
+    `;
+    row.appendChild(util);
+    util.addEventListener('click', (ev) => {
+      const tb = ev.target.closest('.theme-btn[data-theme-mode]');
+      if (tb) {
+        applyTheme(tb.dataset.themeMode);
+        playBeep('toggle');
+        return;
+      }
+      const sb = ev.target.closest('#btn-sound-toggle');
+      if (sb) {
+        const st = getState();
+        st.soundOn = st.soundOn === false ? true : false;
+        saveLocal(st);
+        sb.textContent = st.soundOn ? '🔊' : '🔇';
+        if (st.soundOn) playBeep('toggle');
+      }
+    });
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (getThemeMode() === 'system') applyTheme('system');
+      });
+    }
+  }
+
   window.StanleyStore = {
+    getThemeMode,
+    applyTheme,
+    mountUtilityControls,
     DEFAULT_FIREBASE_URL,
     getState,
     saveLocal,
@@ -463,6 +543,7 @@
     escapeHtml
   };
 
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountUtilityControls); else mountUtilityControls();
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }

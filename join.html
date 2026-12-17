@@ -37,6 +37,24 @@
       <a class="px-btn px-btn-sm" href="./index.html">← 返回選擇身分</a>
     </div>
 
+        <section id="rejoin-card" class="px-card hidden" style="border-color: rgba(42,157,143,0.55);">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+        <div id="rejoin-info" style="display:flex; align-items:center; gap:8px;"></div>
+        <button class="px-btn px-btn-teal px-btn-sm" id="btn-quick-rejoin" type="button">🔄 接回原檔案</button>
+      </div>
+      <div style="font-size:11px; color:var(--muted); margin-top:6px;">
+        偵測到你剛才已在房內；按右邊即可用同一個 ID、座標同角色即時返回，唔會重複開新玩家。
+      </div>
+    </section>
+
+    <section id="existing-profiles-card" class="px-card hidden">
+      <h2 class="px-card-title" style="font-size:14px;">
+        <span>🔁 中途退出？揀選已有檔案重返</span>
+        <span class="tag" id="existing-count-tag">0 人</span>
+      </h2>
+      <div id="existing-profiles-list"></div>
+    </section>
+
     <section id="join-form-card" class="px-card">
       <div style="text-align:center; margin-bottom:14px;">
         <span class="step-pill">玩家加入</span>
@@ -128,6 +146,72 @@
       renderAvatarPicker();
     });
 
+
+    function renderRejoinOptions(room) {
+      const st = Store.getState();
+      const players = (room && room.players) ? room.players : [];
+      const rejoinCard = document.getElementById('rejoin-card');
+      const existingCard = document.getElementById('existing-profiles-card');
+      const savedMe = st.myPlayerId ? players.find((p) => p.id === st.myPlayerId) : null;
+
+      if (savedMe) {
+        rejoinCard.classList.remove('hidden');
+        document.getElementById('rejoin-info').innerHTML = `${Cfg.avatarSvg(savedMe.avatar, 30)}<div><strong>${Store.escapeHtml(savedMe.name)}</strong> <span class="tag ${savedMe.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${savedMe.role === 'hunter' ? '獵人' : '躲藏者'}</span><div style="font-size:11px; color:var(--muted);">${savedMe.status === 'out' ? '已出局' : '仍在場內'}</div></div>`;
+        document.getElementById('btn-quick-rejoin').onclick = async () => {
+          Store.playBeep('rejoin');
+          await Store.sendHeartbeat();
+          if (room.phase === 'hiding' || room.phase === 'active') location.href = './game.html';
+          else showLobby(savedMe.name, room);
+        };
+      } else {
+        rejoinCard.classList.add('hidden');
+      }
+
+      if (players.length) {
+        existingCard.classList.remove('hidden');
+        document.getElementById('existing-count-tag').textContent = `${players.length} 人`;
+        document.getElementById('existing-profiles-list').innerHTML = players.map((p) => `
+          <div class="player-item" style="padding:7px 9px;">
+            <div style="display:flex; align-items:center; gap:7px;">
+              ${Cfg.avatarSvg(p.avatar, 26)}
+              <div>
+                <strong>${Store.escapeHtml(p.name)}</strong>
+                <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
+                ${Store.formatTelemetryHtml(p)}
+              </div>
+            </div>
+            <button class="px-btn px-btn-teal px-btn-sm" type="button" data-rejoin-id="${p.id}">接回</button>
+          </div>
+        `).join('');
+      } else {
+        existingCard.classList.add('hidden');
+      }
+    }
+
+    document.getElementById('existing-profiles-list').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button[data-rejoin-id]');
+      if (!btn) return;
+      const code = document.getElementById('join-room').value.trim() || activeRoom;
+      const room = await Store.pullRoom(code);
+      if (!room) return;
+      const target = room.players.find((p) => p.id === btn.dataset.rejoinId);
+      if (!target) return;
+      const st = Store.getState();
+      st.roomCode = code;
+      st.myPlayerId = target.id;
+      st.myPlayerName = target.name;
+      st.myAvatar = target.avatar || 'mj';
+      st.isHost = false;
+      Store.saveLocal(st);
+      myId = target.id;
+      activeRoom = code;
+      Store.playBeep('rejoin');
+      await Store.sendHeartbeat();
+      await Store.addSystemMessage(code, `🔄 玩家「${target.name}」已使用原檔案重新加入房間。`);
+      if (room.phase === 'hiding' || room.phase === 'active') location.href = './game.html';
+      else showLobby(target.name, room);
+    });
+
     async function refreshRoomInfo() {
       const code = document.getElementById('join-room').value.trim() || activeRoom;
       await Store.addSystemMessage(code, `👋 玩家「${name}」已加入房間（${role === 'hunter' ? '獵人' : '躲藏者'}）`);
@@ -138,6 +222,7 @@
       } else {
         info.textContent = `房碼：${code}（等待主持人建立或直接加入）`;
       }
+      renderRejoinOptions(room);
       return room;
     }
 
@@ -207,7 +292,9 @@
       const gps = await getGpsOnce();
       const tele = await Store.readDeviceTelemetry();
       const st = Store.getState();
-      myId = (st.myPlayerId && st.roomCode === code) ? st.myPlayerId : ('u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5));
+      const curRoom = await Store.pullRoom(code);
+      const sameName = curRoom && curRoom.players.find((p) => p.name && p.name.trim().toLowerCase() === name.toLowerCase());
+      myId = sameName ? sameName.id : ((st.myPlayerId && st.roomCode === code) ? st.myPlayerId : ('u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5)));
 
       const player = {
         id: myId,
