@@ -131,7 +131,17 @@
       const data = await res.json();
       if (!data) return null;
       const st = getState();
-      const players = objToArray(data.players);
+      const rawPlayers = objToArray(data.players);
+      const players = [];
+      const curSt = getState();
+      rawPlayers.forEach((p) => {
+        if (!p || !p.name || !String(p.name).trim()) {
+          // 自動清除因舊版心跳殘留的無名幽靈玩家節點
+          if (curSt.isHost && p && p.id) removePlayer(code, p.id).catch(() => {});
+          return;
+        }
+        players.push(p);
+      });
       const messages = objToArray(data.messages).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       const merged = Object.assign({}, st, {
         roomCode: code,
@@ -248,6 +258,13 @@
   async function clearRoom(roomCode) {
     const code = roomCode || getState().roomCode;
     const res = await fetch(roomPath(code), { method: 'DELETE' });
+    const st = getState();
+    st.myPlayerId = '';
+    st.players = [];
+    st.captures = [];
+    st.messages = [];
+    st.phase = 'setup';
+    saveLocal(st);
     return res.ok;
   }
 
@@ -285,6 +302,9 @@
   async function sendHeartbeat() {
     const st = getState();
     if (!st.myPlayerId || !st.roomCode) return false;
+    // 只有名單內實際存在的玩家才發送心跳，避免清空房間後 PATCH 重建出 undefined 幽靈玩家
+    const exists = Array.isArray(st.players) && st.players.some((p) => p && p.id === st.myPlayerId && p.name);
+    if (!exists) return false;
     const info = await readDeviceTelemetry();
     return patchPlayer(st.roomCode, st.myPlayerId, info);
   }

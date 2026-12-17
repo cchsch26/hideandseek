@@ -1,4 +1,4 @@
-const CACHE_NAME = 'stanley-hide-seek-v12';
+const CACHE_NAME = 'stanley-hide-seek-v13';
 const ASSETS = [
   './',
   './index.html',

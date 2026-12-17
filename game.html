@@ -286,7 +286,7 @@
 
     async function pushMyGps(silent) {
       const st = Store.getState();
-      if (!st.myPlayerId) return;
+      if (!st.myPlayerId || !st.players.some((p) => p && p.id === st.myPlayerId && p.name)) return;
       const tele = await Store.readDeviceTelemetry();
       if (!navigator.geolocation) {
         await Store.patchPlayer(st.roomCode, st.myPlayerId, tele);

@@ -227,7 +227,7 @@
             <div style="display:flex; align-items:center; gap:8px;">
               ${Cfg.avatarSvg(p.avatar, 32)}
               <div>
-                <strong>${p.name}</strong>
+                <strong>${Store.escapeHtml(p.name || '未命名')}</strong>
                 <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
                 ${hasGps ? `<span class="tag ${inside ? 'tag-in' : 'tag-warn'}">${inside ? '已定位' : '圈外'}</span>` : '<span class="tag">待定位</span>'}
                 <div style="font-size:12px; color:#5c6b73; margin-top:2px;">
@@ -401,7 +401,7 @@
     document.getElementById('btn-clear-room').addEventListener('click', async () => {
       const st = Store.getState();
       await Store.clearRoom(st.roomCode);
-      st.players = []; st.captures = []; st.phase = 'setup';
+      st.myPlayerId = ''; st.players = []; st.captures = []; st.messages = []; st.phase = 'setup';
       Store.saveLocal(st);
       await pushConfig(); renderPlayers(st);
       Store.showToast('已清空此房間！');
