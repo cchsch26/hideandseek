@@ -19,15 +19,23 @@
         <a class="nav-btn" href="./index.html">⚙ 開局設定</a>
         <a class="nav-btn" href="./game.html">🗺 即時地圖</a>
         <a class="nav-btn active" href="./capture.html">📸 拍照驗相</a>
-        <a class="nav-btn" href="./rules.html">📜 規則邊界</a>
+        <a class="nav-btn" href="./chat.html">💬 聊天室</a>
       </nav>
     </div>
   </header>
 
   <main class="container">
-    <div class="px-grid px-grid-2">
-      <section class="px-card">
-        <h2 class="px-card-title">📸 提交正面照片捕捉記錄</h2>
+    <div id="hider-readonly-banner" class="notice-bar readonly hidden">
+      🔒 <strong>逃跑者唯讀模式：</strong>你可以查看獵人上傳的照片與批核結果，但<strong>逃跑者不可以上傳照片或決定賽果</strong>。
+    </div>
+    <div id="host-approval-banner" class="notice-bar hidden">
+      🛡 <strong>主持人批核模式：</strong>請於下方每張「待批核」照片的<strong>圖片下方</strong>按下「批核有效（出局）」或「退回無效」。
+    </div>
+
+    <div class="px-grid px-grid-2" id="capture-grid">
+      <!-- 獵人專用：只能上傳，無批核按鈕 -->
+      <section class="px-card" id="hunter-upload-card">
+        <h2 class="px-card-title">📸 上傳正面捕捉照（待主持人批核）</h2>
         <div class="field-row">
           <div>
             <label class="field-label" for="cap-hunter">抓捕獵人</label>
@@ -51,12 +59,14 @@
           <input class="px-input" id="cap-note" type="text" placeholder="可選填地點或補充">
         </div>
 
-        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
-          <button class="px-btn px-btn-primary" id="btn-submit-valid">✔ 確認有效正面照（出局）</button>
-          <button class="px-btn" id="btn-submit-invalid">✕ 記為無效（不算出局）</button>
+        <div style="margin-top:12px;">
+          <button class="px-btn px-btn-primary px-btn-block" id="btn-upload-capture">
+            📤 上傳正面照（交由主持人批核）
+          </button>
         </div>
       </section>
 
+      <!-- 所有人皆可查看紀錄；只有主持人會在每張「待批核」圖片下方看到批核按鈕 -->
       <section class="px-card">
         <h2 class="px-card-title">
           <span>🗂 抓捕與驗相紀錄</span>
@@ -72,11 +82,36 @@
     const Store = window.StanleyStore;
     let currentDataUrl = '';
 
+    function capStatusBadge(c) {
+      if (c.status === 'approved' || c.valid === true) return '<span class="tag tag-in">✔ 已批核出局</span>';
+      if (c.status === 'rejected' || c.valid === false) return '<span class="tag tag-warn">✕ 已退回無效</span>';
+      return '<span class="tag" style="background:#e9c46a; color:#1b263b;">⏳ 待主持人批核</span>';
+    }
+
     function render() {
       const st = Store.getState();
+      const me = Store.getMe(st);
+      const isHost = Boolean(st.isHost);
+      const isHider = me && me.role === 'hider' && !isHost;
+
+      const uploadCard = document.getElementById('hunter-upload-card');
+      const readonlyBanner = document.getElementById('hider-readonly-banner');
+      const hostBanner = document.getElementById('host-approval-banner');
+      const grid = document.getElementById('capture-grid');
+
+      hostBanner.classList.toggle('hidden', !isHost);
+      if (isHider) {
+        uploadCard.classList.add('hidden');
+        readonlyBanner.classList.remove('hidden');
+        grid.classList.remove('px-grid-2');
+      } else {
+        uploadCard.classList.remove('hidden');
+        readonlyBanner.classList.add('hidden');
+        grid.classList.add('px-grid-2');
+      }
+
       const params = new URLSearchParams(location.search);
       const presetTarget = params.get('target');
-
       const hunters = st.players.filter((p) => p.role === 'hunter');
       const hiders = st.players.filter((p) => p.role === 'hider');
 
@@ -88,22 +123,31 @@
       document.getElementById('cap-count-tag').textContent = `${st.captures.length} 筆`;
       const list = document.getElementById('cap-list');
       if (!st.captures.length) {
-        list.innerHTML = '<div style="color:#5c6b73; font-size:13px;">暫未有抓捕提交紀錄。</div>';
+        list.innerHTML = '<div style="color:#5c6b73; font-size:13px;">暫未有抓捕照片上傳紀錄。</div>';
         return;
       }
-      list.innerHTML = st.captures.slice().reverse().map((c) => `
-        <div class="player-item" style="display:block;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-            <strong>${c.hunterName} → ${c.targetName}</strong>
-            <span class="tag ${c.valid ? 'tag-in' : 'tag-warn'}">${c.valid ? '有效出局' : '無效退回'}</span>
+
+      list.innerHTML = st.captures.slice().reverse().map((c) => {
+        const isPending = c.status === 'pending' || (c.status == null && c.valid == null);
+        return `
+          <div class="player-item" style="display:block;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+              <strong>${c.hunterName} → ${c.targetName}</strong>
+              ${capStatusBadge(c)}
+            </div>
+            <div style="font-size:12px; color:#5c6b73; margin:4px 0;">${c.timeStr || ''}${c.note ? '｜' + c.note : ''}</div>
+            ${c.photo ? `<img class="photo-thumb" src="${c.photo}" alt="捕捉照片">` : '<div style="font-size:12px; color:#5c6b73;">（未附照片）</div>'}
+            ${(isHost && isPending) ? `
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding-top:8px; border-top:2px dashed rgba(27,38,59,0.2);">
+                <button class="px-btn px-btn-primary px-btn-sm" data-approve="1" data-cid="${c.id}" data-tid="${c.targetId || ''}" data-tname="${c.targetName || ''}">✔ 批核有效（出局）</button>
+                <button class="px-btn px-btn-sm" data-approve="0" data-cid="${c.id}" data-tid="${c.targetId || ''}" data-tname="${c.targetName || ''}">✕ 退回無效</button>
+              </div>
+            ` : ''}
           </div>
-          <div style="font-size:12px; color:#5c6b73; margin:4px 0;">${c.timeStr} ${c.note ? '｜' + c.note : ''}</div>
-          ${c.photo ? `<img class="photo-thumb" src="${c.photo}" alt="捕捉照片">` : ''}
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
 
-    // 壓縮上傳圖片，避免單張照片塞爆 Firebase JSON 流量
     document.getElementById('cap-file').addEventListener('change', (ev) => {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
@@ -127,47 +171,82 @@
       reader.readAsDataURL(file);
     });
 
-    async function submitCapture(valid) {
+    // 獵人上傳照片：只能提交 pending，不能自己決定賽果
+    document.getElementById('btn-upload-capture').addEventListener('click', async () => {
       const st = Store.getState();
+      const me = Store.getMe(st);
+      if (me && me.role === 'hider' && !st.isHost) {
+        Store.showToast('逃跑者不可以上傳照片');
+        return;
+      }
       const hunter = st.players.find((p) => p.id === document.getElementById('cap-hunter').value);
       const target = st.players.find((p) => p.id === document.getElementById('cap-target').value);
       if (!hunter || !target) return;
 
       const cap = {
+        hunterId: hunter.id,
         hunterName: hunter.name,
+        targetId: target.id,
         targetName: target.name,
-        valid,
+        status: 'pending',
+        valid: null,
         note: document.getElementById('cap-note').value.trim(),
         photo: currentDataUrl,
         timeStr: new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       };
 
       await Store.addCapture(st.roomCode, cap);
-      if (valid) {
-        await Store.patchPlayer(st.roomCode, target.id, { status: 'out' });
-        Store.playBeep('catch');
-        Store.showToast(`已同步至雲端：${target.name} 出局！`);
-      } else {
-        Store.showToast('已記錄為無效照片');
-      }
+      await Store.addSystemMessage(st.roomCode, `📸 獵人「${hunter.name}」已上傳捕捉「${target.name}」的照片，等待主持人批核。`);
+      Store.playBeep('click');
+      Store.showToast('已上傳正面照！等待主持人於圖片下方批核');
       document.getElementById('cap-note').value = '';
       currentDataUrl = '';
       document.getElementById('cap-preview').classList.add('hidden');
       await Store.pullRoom(st.roomCode);
       render();
-    }
+    });
 
-    document.getElementById('btn-submit-valid').addEventListener('click', () => submitCapture(true));
-    document.getElementById('btn-submit-invalid').addEventListener('click', () => submitCapture(false));
+    // 主持人於圖片下方批核
+    document.getElementById('cap-list').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button[data-approve]');
+      if (!btn) return;
+      const st = Store.getState();
+      if (!st.isHost) {
+        Store.showToast('只有主持人可以批核照片');
+        return;
+      }
+      const approved = btn.dataset.approve === '1';
+      const cid = btn.dataset.cid;
+      const tid = btn.dataset.tid;
+      const tname = btn.dataset.tname;
+      await Store.patchCapture(st.roomCode, cid, {
+        status: approved ? 'approved' : 'rejected',
+        valid: approved,
+        reviewedAt: Date.now()
+      });
+      if (approved && tid) {
+        await Store.patchPlayer(st.roomCode, tid, { status: 'out' });
+        Store.playBeep('catch');
+        await Store.addSystemMessage(st.roomCode, `✅ 主持人批核有效：「${tname}」已出局！`);
+        Store.showToast(`已批核有效：${tname} 出局！`);
+      } else {
+        await Store.addSystemMessage(st.roomCode, `❌ 主持人已退回「${tname}」的捕捉照（判定無效）。`);
+        Store.showToast('已退回為無效照片');
+      }
+      await Store.pullRoom(st.roomCode);
+      render();
+    });
 
     (async () => {
       await Store.pullRoom(Store.getState().roomCode);
       render();
     })();
+    Store.sendHeartbeat();
     setInterval(async () => {
       await Store.pullRoom(Store.getState().roomCode);
       render();
     }, 5000);
+    setInterval(() => Store.sendHeartbeat(), 12000);
   </script>
 </body>
 </html>

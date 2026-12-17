@@ -1,4 +1,4 @@
-// 遊戲狀態管理 + Firebase Realtime DB REST 同步（防互相覆蓋設計）+ 8-bit 音效
+// 遊戲狀態管理 + Firebase Realtime DB REST 同步 + 心跳／電量／訊號 + 即時聊天室 + 8-bit 音效
 (function () {
   const STORAGE_KEY = 'stanley_hide_seek_state_v2';
   const DEFAULT_FIREBASE_URL = 'https://stanley-hide-seek-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -27,6 +27,11 @@
         gain.gain.setValueAtTime(0.09, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
         osc.start(now); osc.stop(now + 0.3);
+      } else if (type === 'chat') {
+        osc.frequency.setValueAtTime(660, now);
+        gain.gain.setValueAtTime(0.04, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+        osc.start(now); osc.stop(now + 0.1);
       } else {
         osc.frequency.setValueAtTime(440, now);
         gain.gain.setValueAtTime(0.05, now);
@@ -44,18 +49,22 @@
       hideMinutes: 8,
       gameMinutes: 45,
       revealIntervalMinutes: 5,
+      boundaryPreset: 'stanley', // stanley | stanley_chk
       phase: 'setup', // setup | hiding | active | ended
       phaseStartedAt: null,
       lastRevealAt: null,
       nextRevealAt: null,
       revealCount: 0,
+      mapStyle: 'retro',
       soundOn: true,
-      demoMode: false,
       firebaseUrl: DEFAULT_FIREBASE_URL,
       myPlayerId: '',
       myPlayerName: '',
+      myAvatar: 'mj',
+      isHost: false,
       players: [],
-      captures: []
+      captures: [],
+      messages: []
     };
   }
 
@@ -68,6 +77,7 @@
       if (raw) {
         stateCache = Object.assign(defaultState(), JSON.parse(raw));
         if (!stateCache.firebaseUrl) stateCache.firebaseUrl = DEFAULT_FIREBASE_URL;
+        if (!Array.isArray(stateCache.messages)) stateCache.messages = [];
         return stateCache;
       }
     } catch (e) {}
@@ -77,9 +87,7 @@
 
   function saveLocal(next) {
     stateCache = next;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch (e) {}
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch (e) {}
   }
 
   function cleanBaseUrl(st) {
@@ -91,16 +99,27 @@
     return `${base}/rooms/${encodeURIComponent(roomCode)}${suffix || ''}.json`;
   }
 
-  function playersObjectToArray(obj) {
+  function objToArray(obj) {
     if (!obj) return [];
     if (Array.isArray(obj)) return obj.filter(Boolean);
     return Object.keys(obj).map((k) => Object.assign({ id: k }, obj[k])).filter(Boolean);
   }
 
-  function capturesObjectToArray(obj) {
-    if (!obj) return [];
-    if (Array.isArray(obj)) return obj.filter(Boolean);
-    return Object.keys(obj).map((k) => Object.assign({ id: k }, obj[k])).filter(Boolean);
+  // 偵測玩家離線狀態轉換（僅主持人負責寫入系統消息，避免重複發送）
+  const prevOnlineMap = {};
+  function checkOfflineTransitions(players, roomCode) {
+    const st = getState();
+    const now = Date.now();
+    players.forEach((p) => {
+      const status = getOnlineStatus(p, now);
+      const prev = prevOnlineMap[p.id];
+      if (st.isHost && prev && prev !== 'offline' && status === 'offline') {
+        addSystemMessage(roomCode, `⚠️ 玩家「${p.name}」已離線（超過 60 秒無心跳訊號）`);
+      } else if (st.isHost && prev === 'offline' && status === 'online') {
+        addSystemMessage(roomCode, `🟢 玩家「${p.name}」已重新上線`);
+      }
+      prevOnlineMap[p.id] = status;
+    });
   }
 
   async function pullRoom(roomCode) {
@@ -112,22 +131,26 @@
       const data = await res.json();
       if (!data) return null;
       const st = getState();
+      const players = objToArray(data.players);
+      const messages = objToArray(data.messages).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       const merged = Object.assign({}, st, {
         roomCode: code,
         gameTitle: data.gameTitle || st.gameTitle,
         hideMinutes: data.hideMinutes != null ? Number(data.hideMinutes) : st.hideMinutes,
         gameMinutes: data.gameMinutes != null ? Number(data.gameMinutes) : st.gameMinutes,
         revealIntervalMinutes: data.revealIntervalMinutes != null ? Number(data.revealIntervalMinutes) : st.revealIntervalMinutes,
+        boundaryPreset: data.boundaryPreset || st.boundaryPreset || 'stanley',
         phase: data.phase || st.phase,
         phaseStartedAt: data.phaseStartedAt !== undefined ? data.phaseStartedAt : st.phaseStartedAt,
         lastRevealAt: data.lastRevealAt !== undefined ? data.lastRevealAt : st.lastRevealAt,
         nextRevealAt: data.nextRevealAt !== undefined ? data.nextRevealAt : st.nextRevealAt,
         revealCount: data.revealCount != null ? Number(data.revealCount) : st.revealCount,
-        demoMode: data.demoMode !== undefined ? Boolean(data.demoMode) : st.demoMode,
-        players: playersObjectToArray(data.players),
-        captures: capturesObjectToArray(data.captures)
+        players,
+        captures: objToArray(data.captures),
+        messages
       });
       saveLocal(merged);
+      checkOfflineTransitions(players, code);
       return merged;
     } catch (e) {
       return null;
@@ -157,6 +180,7 @@
 
   async function patchPlayer(roomCode, playerId, partial) {
     const code = roomCode || getState().roomCode;
+    if (!playerId) return false;
     const res = await fetch(roomPath(code, `/players/${encodeURIComponent(playerId)}`), {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -167,9 +191,7 @@
 
   async function removePlayer(roomCode, playerId) {
     const code = roomCode || getState().roomCode;
-    const res = await fetch(roomPath(code, `/players/${encodeURIComponent(playerId)}`), {
-      method: 'DELETE'
-    });
+    const res = await fetch(roomPath(code, `/players/${encodeURIComponent(playerId)}`), { method: 'DELETE' });
     return res.ok;
   }
 
@@ -183,43 +205,185 @@
     return res.ok;
   }
 
+  async function patchCapture(roomCode, captureId, partial) {
+    const code = roomCode || getState().roomCode;
+    const res = await fetch(roomPath(code, `/captures/${encodeURIComponent(captureId)}`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(partial)
+    });
+    return res.ok;
+  }
+
+  async function addMessage(roomCode, msgObj) {
+    const code = roomCode || getState().roomCode;
+    const now = Date.now();
+    const payload = Object.assign({
+      type: 'chat',
+      createdAt: now,
+      timeStr: new Date(now).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    }, msgObj);
+    try {
+      const res = await fetch(roomPath(code, '/messages'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      return res.ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function addSystemMessage(roomCode, text) {
+    return addMessage(roomCode, {
+      type: 'system',
+      senderId: 'system',
+      senderName: '系統通知',
+      senderRole: 'system',
+      text
+    });
+  }
+
   async function clearRoom(roomCode) {
     const code = roomCode || getState().roomCode;
     const res = await fetch(roomPath(code), { method: 'DELETE' });
     return res.ok;
   }
 
-  // 每到 5 分鐘公布時間：拍下所有存活躲藏者座標快照並寫入 Firebase
+  // 讀取手機電量與網絡訊號（不支援之瀏覽器如 iOS Safari 會回傳 null，絕不偽造數值）
+  async function readDeviceTelemetry() {
+    const info = {
+      lastSeen: Date.now(),
+      online: navigator.onLine !== false,
+      batteryLevel: null,
+      batteryCharging: null,
+      netType: null,
+      netDownlink: null,
+      netRtt: null
+    };
+    try {
+      if (navigator.getBattery) {
+        const bat = await navigator.getBattery();
+        if (bat && typeof bat.level === 'number') {
+          info.batteryLevel = Math.round(bat.level * 100);
+          info.batteryCharging = Boolean(bat.charging);
+        }
+      }
+    } catch (e) {}
+    try {
+      const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (conn) {
+        info.netType = conn.effectiveType || conn.type || null;
+        if (typeof conn.downlink === 'number') info.netDownlink = Number(conn.downlink.toFixed(1));
+        if (typeof conn.rtt === 'number') info.netRtt = Math.round(conn.rtt);
+      }
+    } catch (e) {}
+    return info;
+  }
+
+  async function sendHeartbeat() {
+    const st = getState();
+    if (!st.myPlayerId || !st.roomCode) return false;
+    const info = await readDeviceTelemetry();
+    return patchPlayer(st.roomCode, st.myPlayerId, info);
+  }
+
+  function getOnlineStatus(p, nowMs) {
+    const now = nowMs || Date.now();
+    const ts = p && (p.lastSeen || p.lastUpdate);
+    if (!ts) return 'offline';
+    const diff = now - Number(ts);
+    if (diff <= 25000) return 'online';
+    if (diff <= 60000) return 'idle';
+    return 'offline';
+  }
+
+  function formatTelemetryHtml(p) {
+    const st = getOnlineStatus(p);
+    const onLabel = st === 'online' ? '● 在線' : st === 'idle' ? '◐ 閒置' : '○ 離線';
+    const onCls = st === 'online' ? 'tag-in' : st === 'idle' ? 'tag-idle' : 'tag-warn';
+
+    let batHtml = '<span class="tele-chip">🔋 不支援</span>';
+    if (p && typeof p.batteryLevel === 'number') {
+      const icon = p.batteryCharging ? '⚡' : (p.batteryLevel <= 20 ? '🪫' : '🔋');
+      const warnStyle = p.batteryLevel <= 20 ? ' style="background:#ffe5d9;color:#9b2226;"' : '';
+      batHtml = `<span class="tele-chip"${warnStyle}>${icon} ${p.batteryLevel}%</span>`;
+    }
+
+    let netHtml = '<span class="tele-chip">📶 --</span>';
+    if (p && p.netType) {
+      const typeUp = String(p.netType).toUpperCase();
+      const rttTxt = (p.netRtt != null && p.netRtt > 0) ? ` ${p.netRtt}ms` : '';
+      netHtml = `<span class="tele-chip">📶 ${typeUp}${rttTxt}</span>`;
+    } else if (st === 'online') {
+      netHtml = '<span class="tele-chip">📶 連線正常</span>';
+    } else if (st === 'offline') {
+      netHtml = '<span class="tele-chip" style="background:#ffe5d9;color:#9b2226;">📶 無訊號</span>';
+    }
+
+    return `<div class="tele-row"><span class="tag ${onCls}">${onLabel}</span>${batHtml}${netHtml}</div>`;
+  }
+
+  async function startHidingPhase() {
+    const st = getState();
+    const latest = await pullRoom(st.roomCode);
+    const cur = latest || st;
+    const now = Date.now();
+    await Promise.allSettled(cur.players.map((p) =>
+      patchPlayer(cur.roomCode, p.id, {
+        status: 'alive', revealedLat: null, revealedLng: null, revealedAt: null
+      })
+    ));
+    await patchRoomConfig(cur.roomCode, {
+      phase: 'hiding', phaseStartedAt: now, lastRevealAt: null, revealCount: 0,
+      nextRevealAt: now + (cur.hideMinutes * 60 * 1000)
+    });
+    await addSystemMessage(cur.roomCode, `🎮 遊戲開始！先進行 ${cur.hideMinutes} 分鐘躲藏倒數，之後每 ${cur.revealIntervalMinutes} 分鐘自動公布逃跑者快照。`);
+    playBeep('reveal');
+    return pullRoom(cur.roomCode);
+  }
+
+  async function endGamePhase(reason) {
+    const st = getState();
+    await patchRoomConfig(st.roomCode, { phase: 'ended', endedAt: Date.now() });
+    await addSystemMessage(st.roomCode, `🏁 遊戲已結束！${reason || '主持人已手動結束本局。'}`);
+    playBeep('catch');
+    return pullRoom(st.roomCode);
+  }
+
   async function triggerRevealSnapshot() {
     const st = getState();
     const latest = await pullRoom(st.roomCode);
     const cur = latest || st;
     const now = Date.now();
     const tasks = [];
+    const updatedNames = [];
     cur.players.forEach((p) => {
       if (p.role === 'hider' && p.status === 'alive' && p.lat != null && p.lng != null) {
-        p.revealedLat = p.lat;
-        p.revealedLng = p.lng;
-        p.revealedAt = now;
         tasks.push(patchPlayer(cur.roomCode, p.id, {
-          revealedLat: p.lat,
-          revealedLng: p.lng,
-          revealedAt: now
+          revealedLat: p.lat, revealedLng: p.lng, revealedAt: now
         }));
+        updatedNames.push(p.name);
       }
     });
-    cur.lastRevealAt = now;
-    cur.revealCount = (cur.revealCount || 0) + 1;
-    cur.nextRevealAt = now + (cur.revealIntervalMinutes * 60 * 1000);
-    saveLocal(cur);
+    const nextRevealCount = (cur.revealCount || 0) + 1;
+    const nextRevealAt = now + (cur.revealIntervalMinutes * 60 * 1000);
     tasks.push(patchRoomConfig(cur.roomCode, {
-      lastRevealAt: now,
-      revealCount: cur.revealCount,
-      nextRevealAt: cur.nextRevealAt
+      lastRevealAt: now, revealCount: nextRevealCount, nextRevealAt
     }));
     await Promise.allSettled(tasks);
+    const summary = updatedNames.length
+      ? `更新了 ${updatedNames.length} 位在逃躲藏者位置（${updatedNames.join('、')}）`
+      : '暫無在逃躲藏者收到 GPS 座標';
+    await addSystemMessage(cur.roomCode, `📡 第 ${nextRevealCount} 次快照已公布！${summary}。`);
     playBeep('reveal');
-    return cur;
+    return pullRoom(cur.roomCode);
+  }
+
+  function getMe(st) {
+    const cur = st || getState();
+    return cur.players.find((p) => p.id === cur.myPlayerId) || null;
   }
 
   function showToast(msg) {
@@ -242,6 +406,15 @@
     return `${dir}join.html?room=${encodeURIComponent(code)}`;
   }
 
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   window.StanleyStore = {
     DEFAULT_FIREBASE_URL,
     getState,
@@ -252,11 +425,22 @@
     patchPlayer,
     removePlayer,
     addCapture,
+    patchCapture,
+    addMessage,
+    addSystemMessage,
+    readDeviceTelemetry,
+    sendHeartbeat,
+    getOnlineStatus,
+    formatTelemetryHtml,
     clearRoom,
+    startHidingPhase,
+    endGamePhase,
     triggerRevealSnapshot,
+    getMe,
     playBeep,
     showToast,
-    getJoinUrl
+    getJoinUrl,
+    escapeHtml
   };
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

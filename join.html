@@ -8,28 +8,15 @@
   <title>赤柱捉迷藏 8-Bit｜加入遊戲</title>
   <link rel="stylesheet" href="./pixel.css">
   <style>
-    .join-wrap {
-      max-width: 480px;
-      margin: 0 auto;
-      padding: 24px 14px 48px;
-    }
+    .join-wrap { max-width: 480px; margin: 0 auto; padding: 24px 14px 48px; }
     .step-pill {
-      display: inline-block;
-      background: var(--teal);
-      color: #fff;
-      border: 3px solid var(--ink);
-      box-shadow: 2px 2px 0 var(--ink);
-      padding: 3px 10px;
-      font-size: 12px;
-      margin-bottom: 8px;
+      display: inline-block; background: var(--teal); color: #fff;
+      border: 3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink);
+      padding: 3px 10px; font-size: 12px; margin-bottom: 8px;
     }
     .lobby-dot {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      background: var(--teal);
-      border: 2px solid var(--ink);
-      margin-right: 6px;
+      display: inline-block; width: 10px; height: 10px;
+      background: var(--teal); border: 2px solid var(--ink); margin-right: 6px;
       animation: blink 1s steps(2) infinite;
     }
     @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.25; } }
@@ -46,11 +33,14 @@
   </header>
 
   <main class="join-wrap">
-    <!-- 加入表單 -->
+    <div style="margin-bottom:10px;">
+      <a class="px-btn px-btn-sm" href="./index.html">← 返回選擇身分</a>
+    </div>
+
     <section id="join-form-card" class="px-card">
       <div style="text-align:center; margin-bottom:14px;">
         <span class="step-pill">玩家加入</span>
-        <h1 style="margin:4px 0; font-size:23px;">輸入名稱即可入房</h1>
+        <h1 style="margin:4px 0; font-size:23px;">輸入名稱並選像素人物</h1>
         <div style="font-size:12px; color:#5c6b73;" id="room-info-text">正在連線房間...</div>
       </div>
 
@@ -64,7 +54,7 @@
         <input class="px-input" id="join-name" type="text" placeholder="例如：阿婷 / 家豪">
       </div>
 
-      <div style="margin-bottom:14px;">
+      <div style="margin-bottom:10px;">
         <label class="field-label" for="join-role">希望角色（主持人亦可再調整）</label>
         <select class="px-select" id="join-role">
           <option value="hider">躲藏者（逃跑）</option>
@@ -72,17 +62,21 @@
         </select>
       </div>
 
+      <div style="margin-bottom:14px;">
+        <label class="field-label">選擇你在地圖上的像素人物</label>
+        <div class="avatar-grid" id="join-avatar-grid"></div>
+      </div>
+
       <button class="px-btn px-btn-primary px-btn-block" id="btn-join-gps" style="padding:12px; font-size:16px;">
         📍 允許 GPS 並加入遊戲
       </button>
     </section>
 
-    <!-- 等待開局大廳 -->
     <section id="lobby-card" class="px-card hidden" style="text-align:center;">
       <div class="step-pill">已成功入房</div>
       <h2 style="margin:8px 0 6px; font-size:22px;" id="lobby-welcome">你好！</h2>
       <div style="font-size:13px; color:#5c6b73; margin-bottom:14px;">
-        <span class="lobby-dot"></span>等待主持人按下「開始遊戲」…<br>開始時此頁面會自動跳轉到赤柱即時地圖
+        <span class="lobby-dot"></span>等待主持人按下「開始遊戲」…<br>開始時此頁面會自動跳轉到赤柱地圖
       </div>
 
       <div style="text-align:left; background:#fff; border:2px solid var(--ink); padding:10px; margin-bottom:12px;">
@@ -92,6 +86,7 @@
 
       <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
         <button class="px-btn px-btn-teal px-btn-sm" id="btn-update-my-gps">📍 重新定位</button>
+        <a class="px-btn px-btn-gold px-btn-sm" href="./game.html">🗺 先進入地圖</a>
         <button class="px-btn px-btn-sm" id="btn-leave-room">← 更改資料</button>
       </div>
     </section>
@@ -108,14 +103,34 @@
     let pollTimer = null;
     let myId = '';
     let activeRoom = '';
+    let selectedAvatar = Store.getState().myAvatar || 'curry';
 
     const st0 = Store.getState();
     activeRoom = urlRoom || st0.roomCode || 'STANLEY-1218';
     document.getElementById('join-room').value = activeRoom;
     if (st0.myPlayerName) document.getElementById('join-name').value = st0.myPlayerName;
 
+    function renderAvatarPicker() {
+      const grid = document.getElementById('join-avatar-grid');
+      grid.innerHTML = Cfg.avatars.map((a) => `
+        <button type="button" class="avatar-opt ${a.id === selectedAvatar ? 'selected' : ''}" data-avatar="${a.id}">
+          ${Cfg.avatarSvg(a.id, 30)}
+          <span>${a.name}</span>
+        </button>
+      `).join('');
+    }
+    renderAvatarPicker();
+
+    document.getElementById('join-avatar-grid').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-avatar]');
+      if (!btn) return;
+      selectedAvatar = btn.dataset.avatar;
+      renderAvatarPicker();
+    });
+
     async function refreshRoomInfo() {
       const code = document.getElementById('join-room').value.trim() || activeRoom;
+      await Store.addSystemMessage(code, `👋 玩家「${name}」已加入房間（${role === 'hunter' ? '獵人' : '躲藏者'}）`);
       const room = await Store.pullRoom(code);
       const info = document.getElementById('room-info-text');
       if (room && room.gameTitle) {
@@ -141,6 +156,8 @@
           location.href = './game.html';
         }
       }, 3000);
+      Store.sendHeartbeat();
+      setInterval(() => Store.sendHeartbeat(), 12000);
     }
 
     function renderLobbyPlayers(room) {
@@ -151,7 +168,8 @@
       }
       el.innerHTML = room.players.map((p) => {
         const hasGps = p.lat != null && p.lng != null;
-        return `<div style="padding:4px 0; border-bottom:1px dashed #ccc;">
+        return `<div style="display:flex; align-items:center; gap:6px; padding:5px 0; border-bottom:1px dashed #ccc;">
+          ${Cfg.avatarSvg(p.avatar, 24)}
           <strong>${p.name}</strong>
           <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
           <span class="tag ${hasGps ? 'tag-in' : ''}">${hasGps ? '已定位' : '待定位'}</span>
@@ -187,21 +205,30 @@
       btn.textContent = '正在讀取定位並加入…';
 
       const gps = await getGpsOnce();
+      const tele = await Store.readDeviceTelemetry();
       const st = Store.getState();
       myId = (st.myPlayerId && st.roomCode === code) ? st.myPlayerId : ('u_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5));
 
       const player = {
         id: myId,
         name,
+        avatar: selectedAvatar,
         role,
         status: 'alive',
         lat: gps ? gps.lat : null,
         lng: gps ? gps.lng : null,
         accuracy: gps ? gps.accuracy : null,
         lastUpdate: gps ? Date.now() : null,
-        revealedLat: gps ? gps.lat : null,
-        revealedLng: gps ? gps.lng : null,
-        revealedAt: gps ? Date.now() : null
+        revealedLat: null,
+        revealedLng: null,
+        revealedAt: null,
+        lastSeen: tele.lastSeen,
+        online: tele.online,
+        batteryLevel: tele.batteryLevel,
+        batteryCharging: tele.batteryCharging,
+        netType: tele.netType,
+        netDownlink: tele.netDownlink,
+        netRtt: tele.netRtt
       };
 
       const ok = await Store.upsertPlayer(code, player);
@@ -215,6 +242,8 @@
       st.roomCode = code;
       st.myPlayerId = myId;
       st.myPlayerName = name;
+      st.myAvatar = selectedAvatar;
+      st.isHost = false;
       Store.saveLocal(st);
       Store.playBeep('click');
       const room = await Store.pullRoom(code);
@@ -227,6 +256,7 @@
 
     document.getElementById('btn-update-my-gps').addEventListener('click', async () => {
       const gps = await getGpsOnce();
+      const tele = await Store.readDeviceTelemetry();
       if (!gps) { Store.showToast('未能讀取定位，請確認已開啟 GPS 權限'); return; }
       await Store.patchPlayer(activeRoom, myId, {
         lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy, lastUpdate: Date.now()

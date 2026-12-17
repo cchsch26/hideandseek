@@ -1,44 +1,44 @@
-const CACHE_NAME = 'stanley-hide-seek-v5';
+const CACHE_NAME = 'stanley-hide-seek-v12';
 const ASSETS = [
   './',
   './index.html',
   './join.html',
   './game.html',
   './capture.html',
-  './rules.html',
+  './chat.html',
   './pixel.css',
   './config.js',
   './store.js',
+  './stanley-map.jpg',
   './manifest.json'
 ];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-self.addEventListener('fetch', (event) => {
-  const url = event.request.url;
-  if (url.startsWith('http') && (
-    url.includes('arcgisonline') ||
-    url.includes('firebasedatabase.app') ||
-    url.includes('firebaseio') ||
-    url.includes('fonts.googleapis') ||
-    url.includes('qrserver.com')
-  )) {
-    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (
+    req.url.includes('firebasedatabase.app') ||
+    req.url.includes('arcgisonline.com') ||
+    req.url.includes('tile.openstreetmap.org') ||
+    req.url.includes('nominatim.openstreetmap.org') ||
+    req.url.includes('api.qrserver.com')
+  ) {
     return;
   }
-  event.respondWith(caches.match(event.request).then((cached) => cached || fetch(event.request)));
+  e.respondWith(
+    fetch(req).catch(() => caches.match(req))
+  );
 });

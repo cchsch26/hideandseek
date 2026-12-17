@@ -27,7 +27,6 @@
       border: 4px solid var(--ink); box-shadow: 6px 6px 0 var(--ink);
       cursor: pointer; text-decoration: none;
     }
-    .role-card-btn:hover { transform: translate(-1px, -1px); }
     .role-card-btn:active { transform: translate(3px, 3px); box-shadow: 2px 2px 0 var(--ink); }
     .role-card-btn.host { background: #ffe5d9; }
     .role-card-btn.player { background: #d8f3dc; }
@@ -52,7 +51,6 @@
     </div>
   </header>
 
-  <!-- 畫面 1：一開始選擇 主持人 / 加入者 -->
   <main id="role-select-view" class="choice-wrap">
     <div class="step-pill">赤柱旅行日｜歡迎加入</div>
     <h1 class="step-title">請選擇你的身分</h1>
@@ -64,18 +62,17 @@
       <button class="role-card-btn host" id="btn-choose-host">
         <span class="role-icon">🎮</span>
         <span class="role-name">我是主持人</span>
-        <span class="role-desc">建立房間、設定時間<br>產生 QR Code 邀請朋友</span>
+        <span class="role-desc">建立房間、選範圍、批核照片<br>產生 QR Code 邀請朋友</span>
       </button>
 
       <a class="role-card-btn player" href="./join.html">
         <span class="role-icon">📍</span>
         <span class="role-name">我是加入者</span>
-        <span class="role-desc">輸入房碼與名字<br>允許 GPS 立即入房</span>
+        <span class="role-desc">輸入房碼、選像素人物<br>允許 GPS 立即入房</span>
       </a>
     </div>
   </main>
 
-  <!-- 畫面 2：主持人開局設定 -->
   <main id="host-setup-view" class="setup-wrap hidden">
     <div style="margin-bottom:10px;">
       <button class="px-btn px-btn-sm" id="btn-back-role">← 返回選擇身分</button>
@@ -86,12 +83,12 @@
       <h1 class="step-title">建立本局房間</h1>
       <p class="step-sub">
         <span class="tag tag-in" id="fb-status">● Firebase 連線中…</span>
-        設定時間後分享連結或 QR Code 給朋友加入
+        設定時間與範圍後分享連結給朋友加入
       </p>
     </div>
 
     <section class="px-card">
-      <h2 class="px-card-title">⚙ 基本時間與房間</h2>
+      <h2 class="px-card-title">⚙ 基本時間、房間與範圍</h2>
       <div class="field-row">
         <div>
           <label class="field-label" for="game-title">局名</label>
@@ -101,6 +98,14 @@
           <label class="field-label" for="room-code">房間碼</label>
           <input class="px-input" id="room-code" type="text" placeholder="STANLEY-1218">
         </div>
+      </div>
+
+      <div style="margin-bottom:10px;">
+        <label class="field-label" for="boundary-preset">遊戲地圖範圍</label>
+        <select class="px-select" id="boundary-preset">
+          <option value="stanley">赤柱全區（不含春坎角／赤柱監獄）</option>
+          <option value="stanley_chk">赤柱全區 ＋ 春坎角（不含赤柱監獄）</option>
+        </select>
       </div>
 
       <div class="field-row" style="margin-bottom:0;">
@@ -120,20 +125,23 @@
     </section>
 
     <section class="px-card">
-      <h2 class="px-card-title">📲 邀請其他玩家加入</h2>
+      <h2 class="px-card-title">📲 邀請玩家＆主持人加入</h2>
       <div class="qr-box">
         <img id="qr-img" alt="玩家加入 QR Code">
         <div style="flex:1; min-width:190px;">
           <div style="font-size:13px; margin-bottom:6px;">叫朋友掃描左邊 QR Code，或者將下面連結發到 WhatsApp 群組：</div>
           <input class="px-input" id="join-url-input" type="text" readonly style="font-size:12px; margin-bottom:8px;">
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-            <button class="px-btn px-btn-teal px-btn-sm" id="btn-copy-join">📋 複製邀請連結</button>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:8px; border-top:2px dashed rgba(27,38,59,0.2);">
-            <input class="px-input" id="host-name" type="text" placeholder="輸入主持人名稱" style="flex:1; min-width:140px; padding:5px 8px; font-size:13px;">
-            <button class="px-btn px-btn-primary px-btn-sm" id="btn-add-host">🙋 我（主持人）也加入名單</button>
-          </div>
+          <button class="px-btn px-btn-teal px-btn-sm" id="btn-copy-join">📋 複製邀請連結</button>
         </div>
+      </div>
+
+      <div style="margin-top:12px; padding-top:10px; border-top:2px dashed rgba(27,38,59,0.2);">
+        <label class="field-label">主持人名稱與像素人物代表</label>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+          <input class="px-input" id="host-name" type="text" placeholder="輸入主持人名稱" style="flex:1; min-width:140px;">
+          <button class="px-btn px-btn-primary px-btn-sm" id="btn-add-host">🙋 我（主持人）也加入名單</button>
+        </div>
+        <div class="avatar-grid" id="host-avatar-grid"></div>
       </div>
     </section>
 
@@ -152,9 +160,14 @@
       </div>
     </section>
 
-    <button class="px-btn px-btn-primary px-btn-block start-cta" id="btn-next-step">
-      確認設定，開始躲藏倒數 →
-    </button>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:14px;">
+      <button class="px-btn px-btn-primary start-cta" id="btn-start-now" type="button" style="flex:1; min-width:200px; margin-top:0;">
+        ▶ 開始遊戲並進入地圖
+      </button>
+      <button class="px-btn px-btn-teal start-cta" id="btn-next-step" type="button" style="flex:1; min-width:180px; margin-top:0;">
+        僅進入地圖介面 →
+      </button>
+    </div>
   </main>
 
   <script src="./config.js"></script>
@@ -163,6 +176,24 @@
     const Store = window.StanleyStore;
     const Cfg = window.STANLEY_CONFIG;
     let pollTimer = null;
+    let selectedAvatar = Store.getState().myAvatar || 'mj';
+
+    function renderAvatarPicker() {
+      const grid = document.getElementById('host-avatar-grid');
+      grid.innerHTML = Cfg.avatars.map((a) => `
+        <button type="button" class="avatar-opt ${a.id === selectedAvatar ? 'selected' : ''}" data-avatar="${a.id}">
+          ${Cfg.avatarSvg(a.id, 30)}
+          <span>${a.name}</span>
+        </button>
+      `).join('');
+    }
+
+    document.getElementById('host-avatar-grid').addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button[data-avatar]');
+      if (!btn) return;
+      selectedAvatar = btn.dataset.avatar;
+      renderAvatarPicker();
+    });
 
     function updateFbBadge(ok) {
       const text = ok ? '● Firebase 已即時連線' : '● 連線失敗（檢查網絡）';
@@ -184,21 +215,25 @@
       document.getElementById('player-count-tag').textContent = `${st.players.length} 人`;
       const listEl = document.getElementById('player-list');
       if (!st.players.length) {
-        listEl.innerHTML = '<div style="font-size:13px; color:#5c6b73; padding:8px 0;">暫時未有玩家加入。先按「我也加入名單」或叫朋友選「我是加入者」／掃 QR Code 入房！</div>';
+        listEl.innerHTML = '<div style="font-size:13px; color:#5c6b73; padding:8px 0;">暫時未有玩家加入。先填寫名稱選好像素人物再加入，或叫朋友掃 QR Code 入房！</div>';
         return;
       }
       listEl.innerHTML = st.players.map((p) => {
         const hasGps = p.lat != null && p.lng != null;
-        const inside = hasGps ? Cfg.isInsideBoundary(p.lat, p.lng) : null;
+        const inside = hasGps ? Cfg.isInsideBoundary(p.lat, p.lng, st.boundaryPreset) : null;
         const lm = hasGps ? Cfg.nearestLandmark(p.lat, p.lng) : null;
         return `
           <div class="player-item">
-            <div>
-              <strong>${p.name}</strong>
-              <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
-              ${hasGps ? `<span class="tag ${inside ? 'tag-in' : 'tag-warn'}">${inside ? '已定位' : '圈外'}</span>` : '<span class="tag">待定位</span>'}
-              <div style="font-size:12px; color:#5c6b73; margin-top:2px;">
-                ${hasGps ? `靠近 ${lm.name}（約 ${lm.distance}m）` : '尚未收到手機 GPS'}
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${Cfg.avatarSvg(p.avatar, 32)}
+              <div>
+                <strong>${p.name}</strong>
+                <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
+                ${hasGps ? `<span class="tag ${inside ? 'tag-in' : 'tag-warn'}">${inside ? '已定位' : '圈外'}</span>` : '<span class="tag">待定位</span>'}
+                <div style="font-size:12px; color:#5c6b73; margin-top:2px;">
+                  ${hasGps ? `靠近 ${lm.name}（約 ${lm.distance}m）` : '尚未收到手機 GPS'}
+                </div>
+                ${Store.formatTelemetryHtml(p)}
               </div>
             </div>
             <div style="display:flex; gap:4px;">
@@ -214,11 +249,14 @@
       const st = Store.getState();
       document.getElementById('game-title').value = st.gameTitle;
       document.getElementById('room-code').value = st.roomCode;
+      document.getElementById('boundary-preset').value = st.boundaryPreset || 'stanley';
       document.getElementById('hide-mins').value = st.hideMinutes;
       document.getElementById('game-mins').value = st.gameMinutes;
       document.getElementById('reveal-mins').value = st.revealIntervalMinutes;
       const hostNameEl = document.getElementById('host-name');
       if (hostNameEl && st.myPlayerName && st.myPlayerName !== '主持人') hostNameEl.value = st.myPlayerName;
+      selectedAvatar = st.myAvatar || 'mj';
+      renderAvatarPicker();
       updateInviteBox();
     }
 
@@ -226,13 +264,16 @@
       const st = Store.getState();
       st.gameTitle = document.getElementById('game-title').value.trim() || '赤柱旅行日捉迷藏';
       st.roomCode = document.getElementById('room-code').value.trim() || 'STANLEY-1218';
+      st.boundaryPreset = document.getElementById('boundary-preset').value || 'stanley';
       st.hideMinutes = Math.max(1, parseInt(document.getElementById('hide-mins').value, 10) || 8);
       st.gameMinutes = Math.max(5, parseInt(document.getElementById('game-mins').value, 10) || 45);
       st.revealIntervalMinutes = Math.max(1, parseInt(document.getElementById('reveal-mins').value, 10) || 5);
+      st.isHost = true;
       Store.saveLocal(st);
       updateInviteBox();
       const ok = await Store.patchRoomConfig(st.roomCode, {
         gameTitle: st.gameTitle,
+        boundaryPreset: st.boundaryPreset,
         hideMinutes: st.hideMinutes,
         gameMinutes: st.gameMinutes,
         revealIntervalMinutes: st.revealIntervalMinutes,
@@ -246,6 +287,7 @@
       const latest = await Store.pullRoom(st.roomCode);
       if (latest) {
         updateFbBadge(true);
+        document.getElementById('boundary-preset').value = latest.boundaryPreset || 'stanley';
         renderPlayers(latest);
       } else {
         await pushConfig();
@@ -254,12 +296,17 @@
     }
 
     document.getElementById('btn-choose-host').addEventListener('click', () => {
+      const st = Store.getState();
+      st.isHost = true;
+      Store.saveLocal(st);
       document.getElementById('role-select-view').classList.add('hidden');
       document.getElementById('host-setup-view').classList.remove('hidden');
       renderInputs();
       syncFromCloud();
       if (pollTimer) clearInterval(pollTimer);
       pollTimer = setInterval(syncFromCloud, 3500);
+      Store.sendHeartbeat();
+      setInterval(() => Store.sendHeartbeat(), 12000);
     });
 
     document.getElementById('btn-back-role').addEventListener('click', () => {
@@ -268,7 +315,7 @@
       document.getElementById('role-select-view').classList.remove('hidden');
     });
 
-    ['game-title', 'room-code', 'hide-mins', 'game-mins', 'reveal-mins'].forEach((id) => {
+    ['game-title', 'room-code', 'boundary-preset', 'hide-mins', 'game-mins', 'reveal-mins'].forEach((id) => {
       document.getElementById(id).addEventListener('change', pushConfig);
     });
 
@@ -303,17 +350,25 @@
           );
         });
       }
+      const tele = await Store.readDeviceTelemetry();
       await Store.upsertPlayer(st.roomCode, {
-        id: myId, name, role: 'hunter', status: 'alive',
+        id: myId, name, avatar: selectedAvatar, role: 'hunter', status: 'alive',
         lat: gps ? gps.lat : null, lng: gps ? gps.lng : null,
         accuracy: gps ? gps.accuracy : null, lastUpdate: gps ? Date.now() : null,
-        revealedLat: gps ? gps.lat : null, revealedLng: gps ? gps.lng : null, revealedAt: gps ? Date.now() : null
+        revealedLat: null, revealedLng: null, revealedAt: null,
+        lastSeen: tele.lastSeen, online: tele.online,
+        batteryLevel: tele.batteryLevel, batteryCharging: tele.batteryCharging,
+        netType: tele.netType, netDownlink: tele.netDownlink, netRtt: tele.netRtt
       });
-      st.myPlayerId = myId; st.myPlayerName = name;
+      await Store.addSystemMessage(st.roomCode, `👑 主持人「${name}」已加入名單（獵人）`);
+      st.myPlayerId = myId;
+      st.myPlayerName = name;
+      st.myAvatar = selectedAvatar;
+      st.isHost = true;
       Store.saveLocal(st);
       Store.playBeep('click');
       await syncFromCloud();
-      Store.showToast(gps ? '主持人已加入並完成 GPS 定位！' : '主持人已加入（未取得 GPS 權限）');
+      Store.showToast(gps ? `${name} 已加入並完成 GPS 定位！` : `${name} 已加入名單！`);
     });
 
     document.getElementById('player-list').addEventListener('click', async (ev) => {
@@ -352,27 +407,26 @@
       Store.showToast('已清空此房間！');
     });
 
-    document.getElementById('btn-next-step').addEventListener('click', async () => {
+    document.getElementById('btn-start-now').addEventListener('click', async () => {
       await pushConfig();
-      await syncFromCloud();
       const st = Store.getState();
-      const hasHunter = st.players.some((p) => p.role === 'hunter');
-      const hasHider = st.players.some((p) => p.role === 'hider');
+      await Store.pullRoom(st.roomCode);
+      const cur = Store.getState();
+      const hasHunter = cur.players.some((p) => p.role === 'hunter');
+      const hasHider = cur.players.some((p) => p.role === 'hider');
       if (!hasHunter || !hasHider) {
-        Store.showToast('至少需要 1 位獵人及 1 位躲藏者先可以開局');
+        Store.showToast('至少需要 1 位獵人及 1 位躲藏者先可以開始遊戲！');
         return;
       }
-      const now = Date.now();
-      await Promise.all(st.players.map((p) => Store.patchPlayer(st.roomCode, p.id, { status: 'alive' })));
-      await Store.patchRoomConfig(st.roomCode, {
-        phase: 'hiding', phaseStartedAt: now, revealCount: 0,
-        nextRevealAt: now + (st.hideMinutes * 60 * 1000)
-      });
-      Store.playBeep('reveal');
+      await Store.startHidingPhase();
       location.href = './game.html';
     });
 
-    // 初始連線檢查
+    document.getElementById('btn-next-step').addEventListener('click', async () => {
+      await pushConfig();
+      location.href = './game.html';
+    });
+
     (async () => {
       const room = await Store.pullRoom(Store.getState().roomCode);
       updateFbBadge(Boolean(room) || true);

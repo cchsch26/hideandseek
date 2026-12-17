@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1b263b">
+  <link rel="manifest" href="./manifest.json">
+  <title>赤柱捉迷藏 8-Bit｜即時聊天室</title>
+  <link rel="stylesheet" href="./pixel.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span>赤柱捉迷藏</span>
+        <span class="brand-badge">CHAT</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-btn" href="./index.html">⚙ 開局設定</a>
+        <a class="nav-btn" href="./game.html">🗺 即時地圖</a>
+        <a class="nav-btn" href="./capture.html">📸 拍照驗相</a>
+        <a class="nav-btn active" href="./chat.html">💬 聊天室</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="px-card" style="padding:10px 12px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+        <strong style="font-size:14px;">📶 所有玩家連線／電量／訊號</strong>
+        <span class="tag" id="online-summary">0 / 0 在線</span>
+      </div>
+      <div class="status-strip" id="chat-status-strip"></div>
+    </section>
+
+    <section class="px-card">
+      <h2 class="px-card-title">
+        <span>💬 即時聊天室＆系統消息</span>
+        <span class="tag" id="chat-count-tag">0 則</span>
+      </h2>
+
+      <div class="chat-box" id="chat-box"></div>
+
+      <form id="chat-form" style="display:flex; gap:6px; margin-top:10px;">
+        <input class="px-input" id="chat-input" type="text" placeholder="輸入訊息（例如：大家小心階梯／已收到快照！）" autocomplete="off" maxlength="200">
+        <button class="px-btn px-btn-primary" type="submit" style="white-space:nowrap;">發送</button>
+      </form>
+      <div style="font-size:11px; color:#5c6b73; margin-top:6px;">
+        系統會自動廣播：開局／結束、每輪快照更新、拍照上傳與批核結果、玩家離線／重新上線及地圖範圍變更。
+      </div>
+    </section>
+  </main>
+
+  <script src="./config.js"></script>
+  <script src="./store.js"></script>
+  <script>
+    const Store = window.StanleyStore;
+    const Cfg = window.STANLEY_CONFIG;
+    let lastMsgCount = 0;
+
+    function render() {
+      const st = Store.getState();
+      const onlineCount = st.players.filter((p) => Store.getOnlineStatus(p) === 'online').length;
+      document.getElementById('online-summary').textContent = `${onlineCount} / ${st.players.length} 在線`;
+
+      const strip = document.getElementById('chat-status-strip');
+      if (!st.players.length) {
+        strip.innerHTML = '<div style="font-size:12px; color:#5c6b73;">暫未有玩家加入。</div>';
+      } else {
+        strip.innerHTML = st.players.map((p) => `
+          <div class="status-pill">
+            ${Cfg.avatarSvg(p.avatar, 24)}
+            <div>
+              <div style="display:flex; align-items:center; gap:4px;">
+                <strong>${Store.escapeHtml(p.name)}</strong>
+                <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏'}</span>
+              </div>
+              ${Store.formatTelemetryHtml(p)}
+            </div>
+          </div>
+        `).join('');
+      }
+
+      const msgs = st.messages || [];
+      document.getElementById('chat-count-tag').textContent = `${msgs.length} 則`;
+      const box = document.getElementById('chat-box');
+      const nearBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 80;
+
+      if (!msgs.length) {
+        box.innerHTML = '<div style="text-align:center; color:#5c6b73; font-size:13px; margin-top:40px;">暫未有訊息。發送第一句打個招呼吧！</div>';
+      } else {
+        box.innerHTML = msgs.map((m) => {
+          if (m.type === 'system') {
+            return `
+              <div class="chat-msg system">
+                <div>${Store.escapeHtml(m.text)}</div>
+                <div style="font-size:10px; opacity:0.75; margin-top:2px;">${Store.escapeHtml(m.timeStr || '')}</div>
+              </div>
+            `;
+          }
+          const mine = st.myPlayerId && m.senderId === st.myPlayerId;
+          const roleTag = m.senderRole === 'hunter'
+            ? '<span class="tag tag-hunter">獵人</span>'
+            : (m.senderRole === 'hider' ? '<span class="tag tag-hider">躲藏</span>' : '');
+          return `
+            <div class="chat-msg ${mine ? 'mine' : ''}">
+              <div class="chat-meta">
+                ${m.senderAvatar ? Cfg.avatarSvg(m.senderAvatar, 16) : ''}
+                <strong>${Store.escapeHtml(m.senderName || '玩家')}</strong>
+                ${roleTag}
+                <span>${Store.escapeHtml(m.timeStr || '')}</span>
+              </div>
+              <div>${Store.escapeHtml(m.text)}</div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      if (msgs.length > lastMsgCount && lastMsgCount > 0) {
+        Store.playBeep('chat');
+      }
+      if (nearBottom || msgs.length !== lastMsgCount) {
+        box.scrollTop = box.scrollHeight;
+      }
+      lastMsgCount = msgs.length;
+    }
+
+    document.getElementById('chat-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      const st = Store.getState();
+      const me = Store.getMe(st);
+      const senderName = me ? me.name : (st.myPlayerName || (st.isHost ? '主持人' : '訪客'));
+      const senderAvatar = me ? me.avatar : (st.myAvatar || 'mj');
+      const senderRole = me ? me.role : (st.isHost ? 'hunter' : 'hider');
+      input.value = '';
+      await Store.addMessage(st.roomCode, {
+        type: 'chat',
+        senderId: st.myPlayerId || (st.isHost ? 'host' : 'guest'),
+        senderName,
+        senderAvatar,
+        senderRole,
+        text
+      });
+      await Store.pullRoom(st.roomCode);
+      render();
+    });
+
+    async function sync() {
+      await Store.pullRoom(Store.getState().roomCode);
+      render();
+    }
+
+    sync();
+    Store.sendHeartbeat();
+    setInterval(sync, 3000);
+    setInterval(() => Store.sendHeartbeat(), 12000);
+  </script>
+</body>
+</html>

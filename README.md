@@ -7,9 +7,9 @@
 - `game.html`：即時赤柱地圖主頁（顯示邊界多邊形、地標、自己位置與圈內／圈外提示、每 5 分鐘自動公布躲藏者定位快照、詳細情報與前往路線）
 - `capture.html`：拍照驗相與出局記錄頁（上傳正面照判定、標記出局／無效）
 - `rules.html`：遊戲規則、邊界說明與 11:00–15:15 行程表
-- `css/pixel.css`：像素風格樣式與 `DotGothic16` 中文像素字體
-- `js/config.js`：赤柱地標真實座標、邊界多邊形、距離／方位／圈內外判定工具
-- `js/store.js`：`localStorage` + `BroadcastChannel` + 可選 Firebase Realtime Database 同步模組
+- `pixel.css`：像素風格樣式與 `DotGothic16` 中文像素字體
+- `config.js`：赤柱地標真實座標、邊界多邊形、距離／方位／圈內外判定工具
+- `store.js`：`localStorage` + `BroadcastChannel` + 可選 Firebase Realtime Database 同步模組
 - `manifest.json` / `sw.js`：PWA 安裝與離線快取設定
 
 ## 快速部署到手機（3 分鐘）
