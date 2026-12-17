@@ -6,9 +6,9 @@ const ASSETS = [
   './game.html',
   './capture.html',
   './rules.html',
-  './css/pixel.css',
-  './js/config.js',
-  './js/store.js',
+  './pixel.css',
+  './config.js',
+  './store.js',
   './manifest.json'
 ];
 
