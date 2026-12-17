@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1b263b">
+  <link rel="manifest" href="./manifest.json">
+  <title>赤柱捉迷藏 8-Bit｜拍照驗相</title>
+  <link rel="stylesheet" href="./css/pixel.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span>赤柱捉迷藏</span>
+        <span class="brand-badge">CAM</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-btn" href="./index.html">⚙ 開局設定</a>
+        <a class="nav-btn" href="./game.html">🗺 即時地圖</a>
+        <a class="nav-btn active" href="./capture.html">📸 拍照驗相</a>
+        <a class="nav-btn" href="./rules.html">📜 規則邊界</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="px-grid px-grid-2">
+      <section class="px-card">
+        <h2 class="px-card-title">📸 提交正面照片捕捉記錄</h2>
+        <div class="field-row">
+          <div>
+            <label class="field-label" for="cap-hunter">抓捕獵人</label>
+            <select class="px-select" id="cap-hunter"></select>
+          </div>
+          <div>
+            <label class="field-label" for="cap-target">被拍躲藏者</label>
+            <select class="px-select" id="cap-target"></select>
+          </div>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <label class="field-label" for="cap-file">拍攝或上傳正面照（手機可直接開相機）</label>
+          <input class="px-input" id="cap-file" type="file" accept="image/*" capture="environment">
+        </div>
+
+        <img id="cap-preview" class="photo-thumb hidden" alt="正面照預覽">
+
+        <div style="margin-top:10px;">
+          <label class="field-label" for="cap-note">備註（例如：於美利樓拱廊下拍到正面）</label>
+          <input class="px-input" id="cap-note" type="text" placeholder="可選填地點或補充">
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;">
+          <button class="px-btn px-btn-primary" id="btn-submit-valid">✔ 確認有效正面照（出局）</button>
+          <button class="px-btn" id="btn-submit-invalid">✕ 記為無效（不算出局）</button>
+        </div>
+      </section>
+
+      <section class="px-card">
+        <h2 class="px-card-title">
+          <span>🗂 抓捕與驗相紀錄</span>
+          <span class="tag" id="cap-count-tag">0 筆</span>
+        </h2>
+        <div id="cap-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./js/store.js"></script>
+  <script>
+    const Store = window.StanleyStore;
+    let currentDataUrl = '';
+
+    function render() {
+      const st = Store.getState();
+      const params = new URLSearchParams(location.search);
+      const presetTarget = params.get('target');
+
+      const hunters = st.players.filter((p) => p.role === 'hunter');
+      const hiders = st.players.filter((p) => p.role === 'hider');
+
+      document.getElementById('cap-hunter').innerHTML = (hunters.length ? hunters : st.players)
+        .map((p) => `<option value="${p.id}" ${p.id === st.myPlayerId ? 'selected' : ''}>${p.name}</option>`).join('');
+      document.getElementById('cap-target').innerHTML = (hiders.length ? hiders : st.players)
+        .map((p) => `<option value="${p.id}" ${p.id === presetTarget ? 'selected' : ''}>${p.name}（${p.status === 'out' ? '已出局' : '仍在逃'}）</option>`).join('');
+
+      document.getElementById('cap-count-tag').textContent = `${st.captures.length} 筆`;
+      const list = document.getElementById('cap-list');
+      if (!st.captures.length) {
+        list.innerHTML = '<div style="color:#5c6b73; font-size:13px;">暫未有抓捕提交紀錄。</div>';
+        return;
+      }
+      list.innerHTML = st.captures.slice().reverse().map((c) => `
+        <div class="player-item" style="display:block;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <strong>${c.hunterName} → ${c.targetName}</strong>
+            <span class="tag ${c.valid ? 'tag-in' : 'tag-warn'}">${c.valid ? '有效出局' : '無效退回'}</span>
+          </div>
+          <div style="font-size:12px; color:#5c6b73; margin:4px 0;">${c.timeStr} ${c.note ? '｜' + c.note : ''}</div>
+          ${c.photo ? `<img class="photo-thumb" src="${c.photo}" alt="捕捉照片">` : ''}
+        </div>
+      `).join('');
+    }
+
+    // 壓縮上傳圖片，避免單張照片塞爆 Firebase JSON 流量
+    document.getElementById('cap-file').addEventListener('change', (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const imgObj = new Image();
+        imgObj.onload = () => {
+          const maxW = 640;
+          const scale = Math.min(1, maxW / imgObj.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(imgObj.width * scale);
+          canvas.height = Math.round(imgObj.height * scale);
+          canvas.getContext('2d').drawImage(imgObj, 0, 0, canvas.width, canvas.height);
+          currentDataUrl = canvas.toDataURL('image/jpeg', 0.65);
+          const img = document.getElementById('cap-preview');
+          img.src = currentDataUrl;
+          img.classList.remove('hidden');
+        };
+        imgObj.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    async function submitCapture(valid) {
+      const st = Store.getState();
+      const hunter = st.players.find((p) => p.id === document.getElementById('cap-hunter').value);
+      const target = st.players.find((p) => p.id === document.getElementById('cap-target').value);
+      if (!hunter || !target) return;
+
+      const cap = {
+        hunterName: hunter.name,
+        targetName: target.name,
+        valid,
+        note: document.getElementById('cap-note').value.trim(),
+        photo: currentDataUrl,
+        timeStr: new Date().toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      };
+
+      await Store.addCapture(st.roomCode, cap);
+      if (valid) {
+        await Store.patchPlayer(st.roomCode, target.id, { status: 'out' });
+        Store.playBeep('catch');
+        Store.showToast(`已同步至雲端：${target.name} 出局！`);
+      } else {
+        Store.showToast('已記錄為無效照片');
+      }
+      document.getElementById('cap-note').value = '';
+      currentDataUrl = '';
+      document.getElementById('cap-preview').classList.add('hidden');
+      await Store.pullRoom(st.roomCode);
+      render();
+    }
+
+    document.getElementById('btn-submit-valid').addEventListener('click', () => submitCapture(true));
+    document.getElementById('btn-submit-invalid').addEventListener('click', () => submitCapture(false));
+
+    (async () => {
+      await Store.pullRoom(Store.getState().roomCode);
+      render();
+    })();
+    setInterval(async () => {
+      await Store.pullRoom(Store.getState().roomCode);
+      render();
+    }, 5000);
+  </script>
+</body>
+</html>

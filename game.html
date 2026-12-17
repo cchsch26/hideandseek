@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1b263b">
+  <link rel="manifest" href="./manifest.json">
+  <title>赤柱捉迷藏 8-Bit｜即時地圖</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="./css/pixel.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span>赤柱捉迷藏</span>
+        <span class="brand-badge">LIVE</span>
+      </a>
+      <nav class="nav-links">
+        <a class="nav-btn" href="./index.html">⚙ 開局設定</a>
+        <a class="nav-btn active" href="./game.html">🗺 即時地圖</a>
+        <a class="nav-btn" href="./capture.html">📸 拍照驗相</a>
+        <a class="nav-btn" href="./rules.html">📜 規則邊界</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="hud-strip">
+      <div class="hud-box" id="hud-phase-box">
+        <span class="hud-label">當前階段</span>
+        <span class="hud-val" id="hud-phase">躲藏中</span>
+      </div>
+      <div class="hud-box teal">
+        <span class="hud-label">下次公布定位倒數</span>
+        <span class="hud-val" id="hud-reveal-timer">05:00</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">本局剩餘時間</span>
+        <span class="hud-val" id="hud-game-timer">45:00</span>
+      </div>
+      <div class="hud-box">
+        <span class="hud-label">在逃躲藏者</span>
+        <span class="hud-val" id="hud-alive">0 / 0</span>
+      </div>
+    </div>
+
+    <div class="px-grid px-grid-map">
+      <section class="px-card" style="padding:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+          <div>
+            <span class="tag tag-in" id="my-zone-badge">定位中</span>
+            <span style="font-size:12px; color:#5c6b73;" id="my-gps-text">等待讀取手機 GPS...</span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="px-btn px-btn-teal px-btn-sm" id="btn-refresh-gps">📍 上傳我位置</button>
+            <button class="px-btn px-btn-gold px-btn-sm" id="btn-force-reveal">⚡ 立即公布位置</button>
+            <button class="px-btn px-btn-sm" id="btn-center-map">⌖ 回到赤柱</button>
+          </div>
+        </div>
+        <div id="map"></div>
+      </section>
+
+      <aside class="px-card">
+        <h2 class="px-card-title">
+          <span>🎯 逃跑玩家情報＆路線</span>
+          <span class="tag" id="reveal-count-tag">第 0 次公布</span>
+        </h2>
+
+        <div id="targets-list"></div>
+
+        <div class="route-card" id="route-panel">
+          <strong>🧭 前往目標路線</strong>
+          <div id="route-detail" style="font-size:13px; margin-top:4px; color:#5c6b73;">
+            點擊上方任一躲藏者，地圖會畫出前往路線並顯示距離、方位及步行時間。
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="./js/config.js"></script>
+  <script src="./js/store.js"></script>
+  <script>
+    const Store = window.StanleyStore;
+    const Cfg = window.STANLEY_CONFIG;
+
+    const map = L.map('map', { zoomControl: true }).setView(Cfg.center, Cfg.defaultZoom);
+    L.tileLayer(Cfg.arcgisTileUrl, { maxZoom: 19, attribution: '© Esri / ArcGIS' }).addTo(map);
+
+    L.polygon(Cfg.boundary, {
+      color: '#e76f51', weight: 4, dashArray: '10, 7', fillColor: '#e9c46a', fillOpacity: 0.16
+    }).addTo(map);
+
+    Cfg.landmarks.forEach((lm) => {
+      L.marker([lm.lat, lm.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div class="px-marker px-marker-landmark">${lm.icon} ${lm.name}</div>`,
+          iconAnchor: [32, 12]
+        }),
+        interactive: false
+      }).addTo(map);
+    });
+
+    const markersLayer = L.layerGroup().addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    let selectedTargetId = null;
+
+    function fmtTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    function pushMyGps(silent) {
+      if (!navigator.geolocation) return;
+      const st = Store.getState();
+      if (!st.myPlayerId) return;
+      navigator.geolocation.getCurrentPosition(async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy || 10);
+        await Store.patchPlayer(st.roomCode, st.myPlayerId, { lat, lng, accuracy: acc, lastUpdate: Date.now() });
+        if (!silent) {
+          Store.showToast('已上傳你的最新定位！');
+          await syncAndRender();
+        }
+      }, (err) => {
+        if (!silent) Store.showToast('GPS 失敗：' + err.message);
+      }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 });
+    }
+
+    function renderMapAndTargets() {
+      const st = Store.getState();
+      markersLayer.clearLayers();
+      routeLayer.clearLayers();
+
+      const me = st.players.find((p) => p.id === st.myPlayerId) || st.players[0];
+      const hiders = st.players.filter((p) => p.role === 'hider');
+      const aliveHiders = hiders.filter((p) => p.status === 'alive');
+      document.getElementById('hud-alive').textContent = `${aliveHiders.length} / ${hiders.length}`;
+      document.getElementById('reveal-count-tag').textContent = `第 ${st.revealCount || 0} 次公布`;
+
+      if (me && me.lat != null && me.lng != null) {
+        const inside = Cfg.isInsideBoundary(me.lat, me.lng);
+        const badge = document.getElementById('my-zone-badge');
+        badge.textContent = inside ? '圈內安全' : '已出界！請返回邊界';
+        badge.className = `tag ${inside ? 'tag-in' : 'tag-warn'}`;
+        document.getElementById('my-gps-text').textContent = `我：${me.lat.toFixed(5)}, ${me.lng.toFixed(5)}（±${me.accuracy || 10}m）`;
+        L.circle([me.lat, me.lng], { radius: me.accuracy || 12, color: '#4ea8de', weight: 2, fillOpacity: 0.14 }).addTo(markersLayer);
+        L.marker([me.lat, me.lng], {
+          icon: L.divIcon({ className: '', html: `<div class="px-marker px-marker-me">我</div>`, iconSize: [28, 28], iconAnchor: [14, 14] })
+        }).addTo(markersLayer);
+      }
+
+      const listEl = document.getElementById('targets-list');
+      listEl.innerHTML = '';
+
+      if (!hiders.length) {
+        listEl.innerHTML = '<div style="font-size:13px; color:#5c6b73;">暫無躲藏者資料。</div>';
+        return;
+      }
+
+      hiders.forEach((h) => {
+        const hasRev = h.revealedLat != null && h.revealedLng != null;
+        const lm = hasRev ? Cfg.nearestLandmark(h.revealedLat, h.revealedLng) : null;
+        const dist = (hasRev && me && me.lat != null) ? Math.round(Cfg.distanceMeters(me.lat, me.lng, h.revealedLat, h.revealedLng)) : null;
+        const dir = (hasRev && me && me.lat != null) ? Cfg.bearingLabel(me.lat, me.lng, h.revealedLat, h.revealedLng) : '';
+        const inside = hasRev ? Cfg.isInsideBoundary(h.revealedLat, h.revealedLng) : null;
+        const tStr = h.revealedAt ? new Date(h.revealedAt).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '尚未公布';
+
+        if (hasRev) {
+          const m = L.marker([h.revealedLat, h.revealedLng], {
+            icon: L.divIcon({
+              className: '',
+              html: `<div class="px-marker ${h.status === 'out' ? 'px-marker-out' : 'px-marker-hider'}">${h.status === 'out' ? '✕' : h.name.slice(0, 1)}</div>`,
+              iconSize: [28, 28], iconAnchor: [14, 14]
+            })
+          }).addTo(markersLayer);
+          m.bindPopup(`<strong>${h.name}</strong>（${h.status === 'out' ? '已出局' : '躲藏中'}）<br>靠近：${lm.name}<br>距離：${dist ?? '--'} m（${dir}）<br>快照時間：${tStr}`);
+          m.on('click', () => { selectedTargetId = h.id; drawRouteTo(h); renderMapAndTargets(); });
+        }
+
+        const card = document.createElement('div');
+        card.className = 'player-item';
+        card.style.cursor = 'pointer';
+        if (selectedTargetId === h.id) card.style.background = '#fff3cd';
+        card.innerHTML = `
+          <div style="flex:1;">
+            <strong>${h.name}</strong>
+            <span class="tag ${h.status === 'out' ? 'tag-out' : 'tag-hider'}">${h.status === 'out' ? '已出局' : '逃跑中'}</span>
+            ${hasRev ? `<span class="tag ${inside ? 'tag-in' : 'tag-warn'}">${inside ? '圈內' : '出界'}</span>` : ''}
+            <div style="font-size:12px; color:#5c6b73; margin-top:3px;">
+              ${hasRev ? `靠近 ${lm.name}｜約 ${dist ?? '--'} m（${dir}）｜${tStr}` : '等待下一次公布'}
+            </div>
+          </div>
+          <button class="px-btn px-btn-sm px-btn-primary">路線</button>
+        `;
+        card.addEventListener('click', () => { selectedTargetId = h.id; drawRouteTo(h); renderMapAndTargets(); });
+        listEl.appendChild(card);
+      });
+
+      const activeTarget = hiders.find((h) => h.id === selectedTargetId);
+      if (activeTarget) drawRouteTo(activeTarget);
+    }
+
+    function drawRouteTo(target) {
+      routeLayer.clearLayers();
+      const st = Store.getState();
+      const me = st.players.find((p) => p.id === st.myPlayerId) || st.players[0];
+      const detail = document.getElementById('route-detail');
+      if (!target || target.revealedLat == null || !me || me.lat == null) {
+        detail.textContent = '此玩家尚未公布定位，或未讀取你的手機座標。';
+        return;
+      }
+      const dist = Math.round(Cfg.distanceMeters(me.lat, me.lng, target.revealedLat, target.revealedLng));
+      const dir = Cfg.bearingLabel(me.lat, me.lng, target.revealedLat, target.revealedLng);
+      const mins = Cfg.walkMinutes(dist);
+      const lm = Cfg.nearestLandmark(target.revealedLat, target.revealedLng);
+      const url = Cfg.googleMapsWalkUrl(me.lat, me.lng, target.revealedLat, target.revealedLng);
+
+      L.polyline([[me.lat, me.lng], [target.revealedLat, target.revealedLng]], { color: '#1b263b', weight: 4, dashArray: '8, 6' }).addTo(routeLayer);
+      detail.innerHTML = `
+        <div><strong>目標：</strong>${target.name}（${target.status === 'out' ? '已出局' : '仍在逃'}）</div>
+        <div><strong>位置特徵：</strong>靠近 ${lm.icon} ${lm.name}（距地標約 ${lm.distance}m）</div>
+        <div><strong>方位距離：</strong>${dir}方向，直線約 <strong>${dist} 米</strong>（步行約 ${mins} 分鐘）</div>
+        <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
+          <a class="px-btn px-btn-teal px-btn-sm" href="${url}" target="_blank" rel="noopener">🧭 Google Maps 步行導航</a>
+          <a class="px-btn px-btn-primary px-btn-sm" href="./capture.html?target=${encodeURIComponent(target.id)}">📸 去影正面照捕捉</a>
+        </div>
+      `;
+    }
+
+    async function syncAndRender() {
+      await Store.pullRoom(Store.getState().roomCode);
+      renderMapAndTargets();
+    }
+
+    let revealingLock = false;
+    async function updateTimers() {
+      const st = Store.getState();
+      const now = Date.now();
+      document.getElementById('hud-phase').textContent = { setup: '未開局', hiding: '躲藏中', active: '狩獵中', ended: '已完局' }[st.phase] || st.phase;
+      document.getElementById('hud-phase-box').classList.toggle('alert', st.phase === 'active');
+
+      if (st.phase === 'hiding' && st.phaseStartedAt) {
+        const leftHide = (st.phaseStartedAt + st.hideMinutes * 60000 - now) / 1000;
+        document.getElementById('hud-reveal-timer').textContent = fmtTime(leftHide);
+        document.getElementById('hud-game-timer').textContent = fmtTime(st.gameMinutes * 60);
+        if (leftHide <= 0 && !revealingLock) {
+          revealingLock = true;
+          await Store.patchRoomConfig(st.roomCode, { phase: 'active', phaseStartedAt: now });
+          await Store.triggerRevealSnapshot();
+          revealingLock = false;
+          Store.showToast('時間到！開始狩獵並公布定位！');
+          await syncAndRender();
+        }
+      } else if (st.phase === 'active' && st.phaseStartedAt) {
+        const leftGame = (st.phaseStartedAt + st.gameMinutes * 60000 - now) / 1000;
+        const leftRev = ((st.nextRevealAt || (now + st.revealIntervalMinutes * 60000)) - now) / 1000;
+        document.getElementById('hud-game-timer').textContent = fmtTime(leftGame);
+        document.getElementById('hud-reveal-timer').textContent = fmtTime(leftRev);
+        if (leftRev <= 0 && leftGame > 0 && !revealingLock) {
+          revealingLock = true;
+          await Store.triggerRevealSnapshot();
+          revealingLock = false;
+          Store.showToast(`每 ${st.revealIntervalMinutes} 分鐘自動公布：已更新逃跑玩家位置！`);
+          await syncAndRender();
+        }
+        if (leftGame <= 0) {
+          await Store.patchRoomConfig(st.roomCode, { phase: 'ended' });
+        }
+      } else {
+        document.getElementById('hud-reveal-timer').textContent = fmtTime(st.revealIntervalMinutes * 60);
+        document.getElementById('hud-game-timer').textContent = fmtTime(st.gameMinutes * 60);
+      }
+    }
+
+    document.getElementById('btn-refresh-gps').addEventListener('click', () => pushMyGps(false));
+    document.getElementById('btn-force-reveal').addEventListener('click', async () => {
+      await Store.triggerRevealSnapshot();
+      await syncAndRender();
+      Store.showToast('已公布最新躲藏者位置！');
+    });
+    document.getElementById('btn-center-map').addEventListener('click', () => map.setView(Cfg.center, Cfg.defaultZoom));
+
+    syncAndRender();
+    pushMyGps(true);
+    setInterval(updateTimers, 1000);
+    setInterval(syncAndRender, 4000);
+    setInterval(() => pushMyGps(true), 12000);
+  </script>
+</body>
+</html>

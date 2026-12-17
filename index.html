@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#1b263b">
+  <link rel="manifest" href="./manifest.json">
+  <title>赤柱捉迷藏 8-Bit｜第 1 步：開局前設定</title>
+  <link rel="stylesheet" href="./css/pixel.css">
+  <style>
+    .setup-wrap { max-width: 680px; margin: 0 auto; padding: 20px 14px 48px; }
+    .step-header { text-align: center; margin-bottom: 16px; }
+    .step-pill {
+      display: inline-block; background: var(--coral); color: #fff;
+      border: 3px solid var(--ink); box-shadow: 2px 2px 0 var(--ink);
+      padding: 3px 10px; font-size: 12px; margin-bottom: 8px;
+    }
+    .step-title { margin: 0; font-size: 26px; letter-spacing: 0.05em; }
+    .step-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .start-cta { margin-top: 14px; padding: 14px 18px; font-size: 17px; font-weight: 700; letter-spacing: 0.04em; }
+    .qr-box {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      background: #fff; border: 2px solid var(--ink); padding: 10px; margin-top: 10px;
+    }
+    .qr-box img { width: 132px; height: 132px; border: 2px solid var(--ink); image-rendering: pixelated; background: #fff; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner" style="justify-content:center;">
+      <div class="brand">
+        <span>赤柱捉迷藏</span>
+        <span class="brand-badge">8-BIT</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="setup-wrap">
+    <div class="step-header">
+      <div class="step-pill">STEP 1 / 開局前設定</div>
+      <h1 class="step-title">主持人建立房間</h1>
+      <p class="step-sub">
+        <span class="tag tag-in" id="fb-status">● Firebase 連線中…</span>
+        設定時間後分享連結或 QR Code 給朋友加入
+      </p>
+    </div>
+
+    <section class="px-card">
+      <h2 class="px-card-title">⚙ 基本時間與房間</h2>
+      <div class="field-row">
+        <div>
+          <label class="field-label" for="game-title">局名</label>
+          <input class="px-input" id="game-title" type="text" placeholder="赤柱旅行日捉迷藏">
+        </div>
+        <div>
+          <label class="field-label" for="room-code">房間碼</label>
+          <input class="px-input" id="room-code" type="text" placeholder="STANLEY-1218">
+        </div>
+      </div>
+
+      <div class="field-row" style="margin-bottom:0;">
+        <div>
+          <label class="field-label" for="hide-mins">躲藏時間（分鐘）</label>
+          <input class="px-input" id="hide-mins" type="number" min="1" max="30">
+        </div>
+        <div>
+          <label class="field-label" for="game-mins">狩獵時間（分鐘）</label>
+          <input class="px-input" id="game-mins" type="number" min="5" max="180">
+        </div>
+        <div>
+          <label class="field-label" for="reveal-mins">公布定位間隔（分鐘）</label>
+          <input class="px-input" id="reveal-mins" type="number" min="1" max="20">
+        </div>
+      </div>
+    </section>
+
+    <section class="px-card">
+      <h2 class="px-card-title">📲 邀請其他玩家加入</h2>
+      <div class="qr-box">
+        <img id="qr-img" alt="玩家加入 QR Code">
+        <div style="flex:1; min-width:190px;">
+          <div style="font-size:13px; margin-bottom:6px;">叫朋友掃描左邊 QR Code，或者將下面連結發到 WhatsApp 群組：</div>
+          <input class="px-input" id="join-url-input" type="text" readonly style="font-size:12px; margin-bottom:8px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button class="px-btn px-btn-teal px-btn-sm" id="btn-copy-join">📋 複製邀請連結</button>
+            <button class="px-btn px-btn-sm" id="btn-add-host">🙋 我（主持人）也加入名單</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="px-card">
+      <h2 class="px-card-title">
+        <span>👥 已加入玩家</span>
+        <span class="tag" id="player-count-tag">0 人</span>
+      </h2>
+
+      <div id="player-list"></div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;">
+        <button class="px-btn px-btn-sm" id="btn-refresh-room">↻ 立即重新整理名單</button>
+        <button class="px-btn px-btn-sm" id="btn-swap-roles">🔄 全員角色互換</button>
+        <button class="px-btn px-btn-sm" id="btn-clear-room">🗑 清空此房間重開</button>
+      </div>
+    </section>
+
+    <button class="px-btn px-btn-primary px-btn-block start-cta" id="btn-next-step">
+      確認設定，開始躲藏倒數 →
+    </button>
+  </main>
+
+  <script src="./js/config.js"></script>
+  <script src="./js/store.js"></script>
+  <script>
+    const Store = window.StanleyStore;
+    const Cfg = window.STANLEY_CONFIG;
+
+    function updateInviteBox() {
+      const code = Store.getState().roomCode;
+      const url = Store.getJoinUrl(code);
+      document.getElementById('join-url-input').value = url;
+      document.getElementById('qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(url)}`;
+    }
+
+    function renderPlayers(st) {
+      document.getElementById('player-count-tag').textContent = `${st.players.length} 人`;
+      const listEl = document.getElementById('player-list');
+      if (!st.players.length) {
+        listEl.innerHTML = '<div style="font-size:13px; color:#5c6b73; padding:8px 0;">暫時未有玩家加入。先按「我也加入名單」或叫朋友掃 QR Code 入房！</div>';
+        return;
+      }
+      listEl.innerHTML = st.players.map((p) => {
+        const hasGps = p.lat != null && p.lng != null;
+        const inside = hasGps ? Cfg.isInsideBoundary(p.lat, p.lng) : null;
+        const lm = hasGps ? Cfg.nearestLandmark(p.lat, p.lng) : null;
+        return `
+          <div class="player-item">
+            <div>
+              <strong>${p.name}</strong>
+              <span class="tag ${p.role === 'hunter' ? 'tag-hunter' : 'tag-hider'}">${p.role === 'hunter' ? '獵人' : '躲藏者'}</span>
+              ${hasGps ? `<span class="tag ${inside ? 'tag-in' : 'tag-warn'}">${inside ? '已定位' : '圈外'}</span>` : '<span class="tag">待定位</span>'}
+              <div style="font-size:12px; color:#5c6b73; margin-top:2px;">
+                ${hasGps ? `靠近 ${lm.name}（約 ${lm.distance}m）` : '尚未收到手機 GPS'}
+              </div>
+            </div>
+            <div style="display:flex; gap:4px;">
+              <button class="px-btn px-btn-sm" data-act="role" data-id="${p.id}">換角色</button>
+              <button class="px-btn px-btn-sm" data-act="del" data-id="${p.id}">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderInputs() {
+      const st = Store.getState();
+      document.getElementById('game-title').value = st.gameTitle;
+      document.getElementById('room-code').value = st.roomCode;
+      document.getElementById('hide-mins').value = st.hideMinutes;
+      document.getElementById('game-mins').value = st.gameMinutes;
+      document.getElementById('reveal-mins').value = st.revealIntervalMinutes;
+      updateInviteBox();
+    }
+
+    async function pushConfig() {
+      const st = Store.getState();
+      st.gameTitle = document.getElementById('game-title').value.trim() || '赤柱旅行日捉迷藏';
+      st.roomCode = document.getElementById('room-code').value.trim() || 'STANLEY-1218';
+      st.hideMinutes = Math.max(1, parseInt(document.getElementById('hide-mins').value, 10) || 8);
+      st.gameMinutes = Math.max(5, parseInt(document.getElementById('game-mins').value, 10) || 45);
+      st.revealIntervalMinutes = Math.max(1, parseInt(document.getElementById('reveal-mins').value, 10) || 5);
+      Store.saveLocal(st);
+      updateInviteBox();
+      const ok = await Store.patchRoomConfig(st.roomCode, {
+        gameTitle: st.gameTitle,
+        hideMinutes: st.hideMinutes,
+        gameMinutes: st.gameMinutes,
+        revealIntervalMinutes: st.revealIntervalMinutes,
+        phase: st.phase === 'ended' ? 'setup' : st.phase
+      });
+      const fb = document.getElementById('fb-status');
+      fb.textContent = ok ? '● Firebase 已即時連線' : '● 連線失敗（檢查網絡）';
+      fb.className = `tag ${ok ? 'tag-in' : 'tag-warn'}`;
+    }
+
+    async function syncFromCloud() {
+      const st = Store.getState();
+      const latest = await Store.pullRoom(st.roomCode);
+      const fb = document.getElementById('fb-status');
+      if (latest) {
+        fb.textContent = '● Firebase 已即時連線';
+        fb.className = 'tag tag-in';
+        renderPlayers(latest);
+      } else {
+        await pushConfig();
+        renderPlayers(Store.getState());
+      }
+    }
+
+    ['game-title', 'room-code', 'hide-mins', 'game-mins', 'reveal-mins'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', pushConfig);
+    });
+
+    document.getElementById('btn-copy-join').addEventListener('click', () => {
+      const url = document.getElementById('join-url-input').value;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => Store.showToast('已複製邀請連結！貼去 WhatsApp 吧！')).catch(() => {});
+      } else {
+        const ta = document.createElement('textarea'); ta.value = url; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); document.body.removeChild(ta);
+        Store.showToast('已複製邀請連結！');
+      }
+    });
+
+    document.getElementById('btn-add-host').addEventListener('click', async () => {
+      const st = Store.getState();
+      const myId = st.myPlayerId || 'host_' + Date.now().toString(36);
+      const name = st.myPlayerName || '主持人';
+      let gps = null;
+      if (navigator.geolocation) {
+        gps = await new Promise((resolve) => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy || 10) }),
+            () => resolve(null),
+            { enableHighAccuracy: true, timeout: 8000 }
+          );
+        });
+      }
+      await Store.upsertPlayer(st.roomCode, {
+        id: myId,
+        name,
+        role: 'hunter',
+        status: 'alive',
+        lat: gps ? gps.lat : null,
+        lng: gps ? gps.lng : null,
+        accuracy: gps ? gps.accuracy : null,
+        lastUpdate: gps ? Date.now() : null,
+        revealedLat: gps ? gps.lat : null,
+        revealedLng: gps ? gps.lng : null,
+        revealedAt: gps ? Date.now() : null
+      });
+      st.myPlayerId = myId;
+      st.myPlayerName = name;
+      Store.saveLocal(st);
+      Store.playBeep('click');
+      await syncFromCloud();
+      Store.showToast(gps ? '主持人已加入並完成 GPS 定位！' : '主持人已加入（未取得 GPS 權限）');
+    });
+
+    document.getElementById('player-list').addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('button[data-act]');
+      if (!btn) return;
+      const { act, id } = btn.dataset;
+      const st = Store.getState();
+      if (act === 'role') {
+        const target = st.players.find((p) => p.id === id);
+        if (!target) return;
+        await Store.patchPlayer(st.roomCode, id, { role: target.role === 'hunter' ? 'hider' : 'hunter' });
+        await syncFromCloud();
+      } else if (act === 'del') {
+        await Store.removePlayer(st.roomCode, id);
+        await syncFromCloud();
+      }
+    });
+
+    document.getElementById('btn-refresh-room').addEventListener('click', syncFromCloud);
+
+    document.getElementById('btn-swap-roles').addEventListener('click', async () => {
+      const st = Store.getState();
+      await Promise.all(st.players.map((p) =>
+        Store.patchPlayer(st.roomCode, p.id, { role: p.role === 'hunter' ? 'hider' : 'hunter', status: 'alive' })
+      ));
+      await syncFromCloud();
+      Store.showToast('已將全員角色互換！');
+    });
+
+    document.getElementById('btn-clear-room').addEventListener('click', async () => {
+      const st = Store.getState();
+      await Store.clearRoom(st.roomCode);
+      st.players = [];
+      st.captures = [];
+      st.phase = 'setup';
+      Store.saveLocal(st);
+      await pushConfig();
+      renderPlayers(st);
+      Store.showToast('已清空此房間！');
+    });
+
+    document.getElementById('btn-next-step').addEventListener('click', async () => {
+      await pushConfig();
+      await syncFromCloud();
+      const st = Store.getState();
+      const hasHunter = st.players.some((p) => p.role === 'hunter');
+      const hasHider = st.players.some((p) => p.role === 'hider');
+      if (!hasHunter || !hasHider) {
+        Store.showToast('至少需要 1 位獵人及 1 位躲藏者先可以開局');
+        return;
+      }
+      const now = Date.now();
+      await Promise.all(st.players.map((p) => Store.patchPlayer(st.roomCode, p.id, { status: 'alive' })));
+      await Store.patchRoomConfig(st.roomCode, {
+        phase: 'hiding',
+        phaseStartedAt: now,
+        revealCount: 0,
+        nextRevealAt: now + (st.hideMinutes * 60 * 1000)
+      });
+      Store.playBeep('reveal');
+      location.href = './game.html';
+    });
+
+    renderInputs();
+    syncFromCloud();
+    setInterval(syncFromCloud, 3500);
+  </script>
+</body>
+</html>
