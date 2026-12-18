@@ -497,7 +497,7 @@
           if (activeTarget) drawRouteTo(activeTarget);
         } else {
           const hiddenNote = document.createElement('div');
-          hiddenNote.style.cssText = 'font-size:13px; color:#5c6b73; padding:8px; background:#fff; border:2px dashed #1b263b;';
+          hiddenNote.style.cssText = 'font-size:13px; color:var(--muted); padding:10px; background:var(--bg-subtle); border:1.5px dashed var(--border-strong); border-radius:var(--radius-sm);';
           hiddenNote.textContent = st.phase === 'hiding'
             ? `🔒 躲藏倒數中：敵方躲藏者位置已隱藏，倒數完畢將自動公布第 1 次快照。`
             : '開局後首 8 分鐘隱藏敵方位置。';
